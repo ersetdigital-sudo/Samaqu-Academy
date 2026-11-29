@@ -287,6 +287,31 @@ export const WA_TOOLS: MimoToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'catat_hasil_followup',
+      description:
+        "Catat hasil follow-up untuk lead milik Agent (PIC 'Agent') setelah customer MEMBALAS. " +
+        'Pakai hanya kalau customer jelas menunjukkan salah satu: replied (membalas biasa), interested (masih tertarik), ' +
+        'not_interested (menolak, wajib alasan), stop (jelas minta tidak dihubungi lagi, hanya kalau kalimatnya tegas). ' +
+        'TIDAK untuk closing (closing lewat catat_closing). Nomor harus cocok dengan tepat satu lead Agent yang masih aktif.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kontak: { type: 'string', description: 'Nomor HP customer' },
+          hasil: { type: 'string', enum: ['replied', 'interested', 'not_interested', 'stop'], description: 'Hasil follow-up' },
+          catatan: { type: 'string', description: 'Ringkasan 1 kalimat dari balasan customer' },
+          alasan: {
+            type: 'string',
+            enum: ['Harga tidak sesuai', 'Tidak membutuhkan produk', 'Memilih produk lain', 'Waktu pembelian belum tepat', 'Alasan lainnya'],
+            description: 'Wajib kalau hasil = not_interested',
+          },
+        },
+        required: ['kontak', 'hasil'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'catat_closing',
       description:
         'Satu langkah closing setelah bukti transfer terbaca dan nominalnya cocok: catat closing, ' +
@@ -985,6 +1010,50 @@ export async function executeTool(
         const saved = json?.items?.[0];
         if (!saved) return { isError: true, text: 'Lead gagal disimpan.' };
         return { text: `Lead tersimpan: ${saved.kontak} · ${saved.sumber || '-'} · PIC ${saved.pic || '-'}` };
+      }
+
+      case 'catat_hasil_followup': {
+        if (ctx.dry) return { text: `DRY: hasil follow-up ${args.kontak} tidak disimpan (mode uji).` };
+        const hasil = String(args.hasil || '');
+        const alasan = args.alasan ? String(args.alasan) : '';
+        if (!['replied', 'interested', 'not_interested', 'stop'].includes(hasil)) {
+          return { isError: true, text: 'Hasil tidak valid. Pilih: replied, interested, not_interested, stop.' };
+        }
+        if (hasil === 'not_interested' && !alasan) {
+          return { isError: true, text: 'Alasan wajib diisi kalau hasil = not_interested.' };
+        }
+        const aktif = (await findLeadsByKontak(String(args.kontak || ''))).filter(
+          (l: any) =>
+            l.pic === 'Agent' && !l.do_not_contact && (l.followup_status === 'baru' || l.followup_status === 'dijadwalkan'),
+        );
+        if (aktif.length !== 1) {
+          return {
+            isError: true,
+            text: aktif.length
+              ? 'Nomor cocok dengan lebih dari satu lead Agent, tidak dicatat.'
+              : 'Tidak ada lead Agent aktif untuk nomor ini, tidak dicatat.',
+          };
+        }
+        const lead = aktif[0];
+        const selesai = hasil === 'not_interested' || hasil === 'stop';
+        // Belum selesai: jadwalkan lagi 2 hari lagi jam 10.00 WIB (sama seperti kartu admin).
+        const w = new Date(Date.now() + 7 * 60 * 60 * 1000);
+        const nextSchedule = selesai
+          ? undefined
+          : new Date(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate() + 2, 3, 0, 0)).toISOString();
+        await opsFetch('/api/ops/followups', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'record',
+            leadId: lead.id,
+            outcome: hasil,
+            note: args.catatan ? String(args.catatan).trim() : null,
+            lostReason: hasil === 'not_interested' ? alasan : undefined,
+            nextSchedule,
+            requestId: `bot-${lead.id}-${hasil}-${Date.now()}`,
+          }),
+        });
+        return { text: `Hasil follow-up tersimpan: ${lead.kontak} -> ${hasil}.` };
       }
 
       case 'catat_closing':
