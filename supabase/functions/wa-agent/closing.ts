@@ -47,6 +47,22 @@ export function draftItems(items: any[]) {
   }));
 }
 
+/** Id yang tidak ada di katalog. Alias "kabak-NN" dipetakan server website, jadi dianggap valid. */
+export function findUnknownProductIds(items: any[], known: Set<string>): string[] {
+  const ids = items.map((item: any) => String(item?.product_id || '').trim()).filter(Boolean);
+  return [...new Set(ids)].filter((id) => !known.has(id) && !/^kabak[-_ ]?\d{1,2}$/i.test(id));
+}
+
+async function unknownProductIds(items: any[], deps: ClosingDeps): Promise<string[]> {
+  try {
+    const products = await deps.opsFetch('/api/ops/products');
+    const known = new Set<string>((products?.items || []).map((p: any) => String(p.id)));
+    return known.size ? findUnknownProductIds(items, known) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Simpan draft transaksi di Perlu Review. Tidak membuat order, tidak memotong stok. */
 async function saveDraft(
   args: Record<string, any>,
@@ -168,6 +184,15 @@ export async function runClosing(
     return {
       isError: true,
       text: `product_id kosong untuk "${missingId?.product_name || missingId?.size || 'item'}". Ambil id produk dari hasil cari_produk (bagian "id:..."), jangan dikarang.`,
+    };
+  }
+  // product_id karangan model membuat draft GAGAL setelah closing terlanjur tercatat (28 & 30 Nov 2026).
+  // Cek ke katalog SEBELUM menulis apa pun; model disuruh cari id yang benar lalu ulang. Gagal ambil katalog = lewati (fail-open).
+  const unknownIds = await unknownProductIds(items, deps);
+  if (unknownIds.length) {
+    return {
+      isError: true,
+      text: `product_id tidak ada di katalog: ${unknownIds.join(', ')}. Closing BELUM dicatat. Panggil cari_produk, ambil id persis dari hasilnya (bagian "id:..."), lalu panggil catat_closing lagi.`,
     };
   }
   // Kode pos dan nama harus tulisan customer, bukan tebakan model (lihat closing-guard.ts).
