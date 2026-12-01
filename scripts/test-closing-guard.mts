@@ -146,6 +146,13 @@ test('18. runClosing tanpa customerText (fail-open) tetap melewati pagar', async
   const res = await runClosing({ ...baseArgs, kode_pos: '99999' }, { dry: false }, deps as any);
   assert.match(res.text, /Database Academy tidak tersedia/);
 });
+test('20. ada gambar selain bukti (screenshot alamat): nama & kode pos dari gambar lolos', () => {
+  assert.deepEqual(findUngroundedClosingData({ nama: 'Novie MimiAmmar', kode_pos: '13440' }, 'ini kaak', true), []);
+});
+test('21. tanpa gambar lain tetap ditolak; placeholder nama dan kode pos bukan 5 angka ditolak walau ada gambar', () => {
+  assert.equal(findUngroundedClosingData({ nama: 'Novie MimiAmmar', kode_pos: '13440' }, 'ini kaak', false).length, 2);
+  assert.equal(findUngroundedClosingData({ nama: '-', kode_pos: '-' }, 'ini kaak', true).length, 2);
+});
 test('19. mode dry tidak berubah (tetap hanya melapor DRY)', async () => {
   const res = await runClosing(baseArgs, { dry: true, customerText: ALAMAT }, deps as any);
   assert.match(res.text, /^DRY:/);

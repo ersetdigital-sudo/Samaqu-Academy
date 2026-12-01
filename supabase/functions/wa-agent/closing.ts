@@ -29,6 +29,8 @@ export interface ClosingContext {
   service?: any;
   /** Teks yang ditulis customer (batch + riwayat). Kosong/tidak ada = pagar kode pos/nama dilewati (fail-open). */
   customerText?: string;
+  /** Semua pesan bergambar yang dikenal run ini; selain bukti transfer = kemungkinan screenshot alamat. */
+  proofs?: { mediaIds: Set<string> };
 }
 
 type DraftResult = 'saved' | 'duplicate' | 'failed';
@@ -196,7 +198,9 @@ export async function runClosing(
     };
   }
   // Kode pos dan nama harus tulisan customer, bukan tebakan model (lihat closing-guard.ts).
-  const ungrounded = findUngroundedClosingData(args, ctx.customerText || '');
+  // Screenshot alamat (gambar selain bukti) tidak terbaca sebagai teks: kalau ada, nama/kode pos dari gambar itu lolos (1 Des 2026).
+  const adaGambarLain = [...(ctx.proofs?.mediaIds || [])].some((id) => id !== String(args.inbox_id || '').trim());
+  const ungrounded = findUngroundedClosingData(args, ctx.customerText || '', adaGambarLain);
   if (ungrounded.length) return { isError: true, text: ungroundedMessage(ungrounded) };
   const nomor = normalizePhone(args.nomor);
   const nominal = Math.round(Number(args.nominal) || 0);

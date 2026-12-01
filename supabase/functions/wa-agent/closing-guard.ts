@@ -54,6 +54,8 @@ export function customerTextFrom(items: Array<{ message?: unknown; riwayat?: Arr
 export function findUngroundedClosingData(
   args: { nama?: unknown; kode_pos?: unknown },
   customerText: string,
+  /** Customer pernah mengirim gambar SELAIN bukti transfer (mis. screenshot alamat): isinya tidak ada di teks. */
+  adaGambarLain = false,
 ): string[] {
   const text = String(customerText || '');
   if (!text.trim()) return [];
@@ -62,7 +64,7 @@ export function findUngroundedClosingData(
   // Kode pos: persis 5 angka, dan angka itu berdiri sendiri di tulisan customer
   // (bukan potongan nomor HP atau nominal yang lebih panjang).
   const kodePos = String(args?.kode_pos ?? '').trim();
-  const kodePosOk = /^\d{5}$/.test(kodePos) && new RegExp(`(?<!\\d)${kodePos}(?!\\d)`).test(text);
+  const kodePosOk = /^\d{5}$/.test(kodePos) && (adaGambarLain || new RegExp(`(?<!\\d)${kodePos}(?!\\d)`).test(text));
   if (!kodePosOk) {
     problems.push(
       kodePos && /^\d{5}$/.test(kodePos)
@@ -77,7 +79,7 @@ export function findUngroundedClosingData(
     problems.push('nama penerima belum ada di tulisan customer');
   } else {
     const kata = nama.split(' ').filter((k) => k.length >= 3 && !PLACEHOLDER_NAMA.has(k));
-    if (kata.length) {
+    if (kata.length && !adaGambarLain) {
       const teks = normalisasi(text);
       if (!kata.some((k) => teks.includes(k))) problems.push(`nama "${String(args?.nama).trim()}" tidak ada di tulisan customer`);
     }
@@ -101,6 +103,7 @@ export function ungroundedMessage(problems: string[]): string {
     'atau kalimat sejenis. Jangan menebak atau mengisi dari ingatan. ' +
     `Balas customer hanya dengan pertanyaan untuk data yang kurang itu${contoh ? `, mis. ${contoh}` : ''}. ` +
     '(Kalau customer sudah menulisnya di "Konteks sebelumnya", pakai persis tulisannya.) ' +
+    'Kalau customer menjawab tidak tahu atau tidak mau memberi kode pos, JANGAN mengisi tebakan dan JANGAN diam: panggil teruskan_admin berisi data pesanan + alamat lengkap + inbox_id bukti, lalu balas customer bahwa admin akan melengkapi kode posnya. ' +
     'Setelah customer menjawab, panggil catat_closing lagi, dan baru setelah berhasil balas bahwa bukti sudah diterima.'
   );
 }
