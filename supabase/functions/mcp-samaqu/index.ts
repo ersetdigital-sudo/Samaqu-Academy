@@ -2,6 +2,7 @@ import { McpServer } from 'npm:@modelcontextprotocol/sdk@1.32.2/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextprotocol/sdk@1.32.2/server/webStandardStreamableHttp.js';
 import { z } from 'npm:zod@4.6.7';
 import {
+  alamatTerakhir,
   buildAcademyPhotoMap,
   buildAcademyProductMap,
   buildAcademyVideoMap,
@@ -10,6 +11,7 @@ import {
   fetchJntStatus,
   formatAcademyProductDetail,
 } from '../_shared/wa/tools-core.mjs';
+import { readPromoStatus } from '../wa-agent/promo-status.ts';
 
 /**
  * MCP SAMAQU versi online (Streamable HTTP, tanpa sesi).
@@ -1068,7 +1070,8 @@ function buildServer(): McpServer {
       description:
         'Cek apakah nomor WhatsApp ini customer BARU atau LAMA dari riwayat pesanan (Lunas, Dikirim, Selesai dihitung; ' +
         'Belum Bayar dan Dibatalkan tidak). Status lead TIDAK dipakai. Juga memutuskan kelayakan promo free cover + hanger ' +
-        '(hanya customer baru DAN stok cover ada). Pakai sebelum menawarkan promo atau cross-selling cover. HANYA MEMBACA.',
+        '(saklar promo aktif, customer baru, DAN stok cover ada). Untuk customer LAMA juga memberi alamat dan barang pesanan terakhir. ' +
+        'Pakai sebelum menawarkan promo, cross-selling cover, atau membuat draft pesanan. HANYA MEMBACA.',
       inputSchema: {
         nomor: z.string().min(8).describe('Nomor WhatsApp customer (08xx / 628xx / +628xx)'),
         kategori: z.enum(['Thobe', 'Kandora', 'Koko']).optional().describe('Kategori produk yang dibeli, untuk memilih cover yang cocok'),
@@ -1097,7 +1100,15 @@ function buildServer(): McpServer {
         const baru = terhitung.length === 0;
         lines.push(baru ? 'STATUS: customer BARU.' : 'STATUS: customer LAMA.');
 
-        if (!baru) {
+        // Saklar yang sama dengan bot WA (menu Promo). Tidak terbaca = jangan menjanjikan.
+        const promo = await readPromoStatus(opsFetch);
+        if (!promo?.fchBot) {
+          lines.push(
+            promo
+              ? 'PROMO free cover + hanger: TIDAK BERLAKU hari ini (dimatikan admin). Jangan menawarkan atau menulis bonus free cover di balasan maupun draft; cover hanya boleh ditawarkan sebagai barang berbayar.'
+              : 'PROMO free cover + hanger: status promo TIDAK TERBACA. Jangan menjanjikan; tanya admin.',
+          );
+        } else if (!baru) {
           lines.push('PROMO free cover + hanger: TIDAK dijanjikan (customer lama). Pengecualian khusus hanya dari admin; kalau customer menagih, teruskan ke admin.');
         } else {
           const stok = await stokCover();
@@ -1109,6 +1120,17 @@ function buildServer(): McpServer {
           } else {
             lines.push(`PROMO free cover + hanger: ${cover} sedang HABIS. Jangan menawarkan atau menyebut bonus cover; kalau ditanya, jawab jujur sedang kosong.`);
           }
+        }
+        const alamat = baru ? '' : alamatTerakhir(orders);
+        if (alamat) {
+          lines.push(
+            '',
+            alamat,
+            '',
+            'SARAN untuk customer lama: sebelum hitung ongkir tanya "Ka, dikirim ke alamat kemarin atau alamat baru?" lalu tulis alamatnya. ' +
+              'Kalau dijawab alamat kemarin, pakai data di atas untuk draft tanpa meminta ulang. Alamat ini hanya untuk chat nomor tersebut. ' +
+              'Tawaran pelengkap cukup satu barang, satu kali, mis. "Mau ditambah Cover + Hanger sekalian nggak, Ka?" (harga dari cari_produk).',
+          );
         }
         return text(lines.join('\n'));
       } catch (error) {

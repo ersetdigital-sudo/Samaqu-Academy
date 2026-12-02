@@ -269,3 +269,30 @@ export function buildOngkirText({ rows, kota, kecamatan, berat_gram, configured 
   });
   return `Ongkir J&T Depok → ${kecamatan}, ${kota} · ${berat_gram} g\n${lines.join("\n")}`;
 }
+
+/**
+ * Alamat pada pesanan sah TERAKHIR (daftar `orders` urut terbaru dulu, sudah disaring ke nomor customer itu).
+ * Pesanan reseller dilewati: penerimanya pelanggan si reseller. "" = tidak ada yang bisa dipakai.
+ */
+export function alamatTerakhir(orders) {
+  const o = (orders || []).find((x) =>
+    ["diproses", "dikirim", "selesai"].includes(String(x.status || "")) &&
+    !x.reseller_id && !["", "-"].includes(String(x.shipping_address || "").trim()));
+  if (!o) return "";
+  const isi = (v) => String(v || "").trim();
+  const kota = isi(o.shipping_city).split(",").map((s) => s.trim()).filter(Boolean);
+  const kecamatan = isi(o.shipping_kecamatan) || (kota.length > 1 ? kota[0] : "");
+  // Data impor lama: kode pos sering hanya tertulis di teks alamat.
+  const kodePos = isi(o.shipping_postal_code) || (isi(o.shipping_address).match(/(?<!\d)\d{5}(?!\d)/) || [""])[0];
+  const kurang = [!kecamatan && "kecamatan", !isi(o.shipping_province) && "provinsi", !kodePos && "kode pos"].filter(Boolean);
+  const barang = (o.order_items || [])
+    .map((i) => [i.product_name, i.color !== "default" && i.color, i.size].filter(Boolean).join(" "))
+    .filter(Boolean).join("; ");
+  return [
+    `ALAMAT TERAKHIR (dari ${o.order_number}):`,
+    `Penerima: ${isi(o.customer_name) || "-"}`,
+    `Alamat: ${[isi(o.shipping_address), kecamatan && `Kecamatan ${kecamatan}`, kota[kota.length - 1], isi(o.shipping_province), kodePos].filter(Boolean).join(", ")}`,
+    barang && `Terakhir beli: ${barang}`,
+    kurang.length ? `Belum ada: ${kurang.join(", ")}. Tanyakan HANYA ini.` : "",
+  ].filter(Boolean).join("\n");
+}
