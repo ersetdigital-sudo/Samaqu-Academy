@@ -117,6 +117,28 @@ export const adaFotoBukti = (mediaIds: Set<string> | undefined, inboxId: unknown
 export const mengakuTerimaBukti = (pesan: unknown): boolean =>
   /bukti\s+(transfer|pembayaran|ongkir)[^\n]{0,70}?(sudah|sdh|saya)\s+(kami\s+|saya\s+)?terima/i.test(String(pesan ?? ''));
 
+/**
+ * Pengaman 3 Des 2026: sesudah ucapan penutup, "Oke kak" lalu "Di tunggu pesanan ya kak" dibalas ucapan serupa dua kali.
+ * Balasan yang isinya HANYA kata iya/tunggu sesudah ucapan penutup tidak perlu dijawab. Pertanyaan apa pun tetap dibalas.
+ */
+const KATA_IYA = new Set('oke ok okey okay oka baik siap sip ya iya yaa kak ka kakak di tunggu ditunggu pesanan pesanannya nya'.split(' '));
+const UCAPAN_PENUTUP = /sudah\s+(kami\s+|saya\s+)?terima|resinya[^.?\n]{0,30}kami kabari|pesanannya[^.?\n]{0,20}kami (siapkan|proses)/i;
+
+export function iyaSesudahPenutup(item: {
+  message?: unknown;
+  media_key?: unknown;
+  media_url?: unknown;
+  riwayat?: Array<{ reply_text?: unknown }>;
+}): boolean {
+  const pesan = String(item?.message ?? '');
+  if (item?.media_key || item?.media_url || pesan.includes('?')) return false;
+  const kata = normalisasi(pesan).split(' ').filter(Boolean);
+  if (!kata.length || !kata.every((k) => KATA_IYA.has(k))) return false;
+  const terakhir = [...(item?.riwayat || [])].reverse().find((h) => String(h?.reply_text ?? '').trim());
+  const balasan = String(terakhir?.reply_text ?? '');
+  return !balasan.includes('?') && UCAPAN_PENUTUP.test(balasan);
+}
+
 /** Kalimat galat untuk model. */
 export function ungroundedMessage(problems: string[]): string {
   // Kalimat contoh mengikuti data yang kurang. Model cenderung meniru contoh, jadi contoh inilah

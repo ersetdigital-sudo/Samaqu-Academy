@@ -21,7 +21,7 @@ import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
 import { collectProofs, historyText } from './history.ts';
-import { customerTextFrom, mengakuTerimaBukti } from './closing-guard.ts';
+import { customerTextFrom, iyaSesudahPenutup, mengakuTerimaBukti } from './closing-guard.ts';
 import { ATURAN_BUKTI_DULUAN } from './bukti-duluan.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
@@ -707,6 +707,28 @@ Deno.serve(async (req) => {
           held: heldItems.length,
           note: 'Semua pesan diambil alih admin.',
         });
+      }
+
+      // "Oke / ditunggu" sesudah ucapan penutup dilewati tanpa memanggil model, supaya tidak ada ucapan dobel.
+      const iya = items.filter(iyaSesudahPenutup);
+      for (const item of iya) {
+        try {
+          await opsFetch('/api/ops/wa-inbox', {
+            method: 'PATCH',
+            body: JSON.stringify({ id: item.id, action: 'skip', note: 'iya sesudah penutup' }),
+          });
+        } catch {
+          // biarkan; run berikutnya mencoba lagi
+        }
+      }
+      items = items.filter((item) => !iya.includes(item));
+      if (!items.length) {
+        await finishRun(service, runId, {
+          mode: 'live',
+          note: 'iya sesudah penutup: tidak dibalas',
+          duration_ms: Date.now() - startedAt,
+        });
+        return json({ ok: true, dry, handled: 0, note: 'Tidak perlu dibalas.' });
       }
 
       // Satu run = satu percakapan. Pesan dari nomor lain dikembalikan ke antrean,
