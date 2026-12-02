@@ -274,10 +274,14 @@ export function buildOngkirText({ rows, kota, kecamatan, berat_gram, configured 
  * Alamat pada pesanan sah TERAKHIR (daftar `orders` urut terbaru dulu, sudah disaring ke nomor customer itu).
  * Pesanan reseller dilewati: penerimanya pelanggan si reseller. "" = tidak ada yang bisa dipakai.
  */
-export function alamatTerakhir(orders) {
-  const o = (orders || []).find((x) =>
+export function pesananTerakhir(orders) {
+  return (orders || []).find((x) =>
     ["diproses", "dikirim", "selesai"].includes(String(x.status || "")) &&
     !x.reseller_id && !["", "-"].includes(String(x.shipping_address || "").trim()));
+}
+
+export function alamatTerakhir(orders) {
+  const o = pesananTerakhir(orders);
   if (!o) return "";
   const isi = (v) => String(v || "").trim();
   const kota = isi(o.shipping_city).split(",").map((s) => s.trim()).filter(Boolean);

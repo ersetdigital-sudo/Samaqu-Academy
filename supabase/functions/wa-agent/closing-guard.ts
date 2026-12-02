@@ -87,6 +87,22 @@ export function findUngroundedClosingData(
   return problems;
 }
 
+/**
+ * Tambahkan nama dan kode pos pesanan lama ke teks pembanding, HANYA bila alamat yang dipakai memuat alamat pesanan itu
+ * (customer memilih "alamat kemarin"). Alamat baru tidak boleh meminjam data lama. Teks kosong dibiarkan (fail-open).
+ */
+export function denganDataLama(
+  customerText: string,
+  alamat: unknown,
+  lama: { shipping_address?: unknown; customer_name?: unknown; shipping_postal_code?: unknown } | null | undefined,
+): string {
+  const rapat = (v: unknown) => normalisasi(v).replace(/[^a-z0-9]/g, '');
+  const jalanLama = rapat(lama?.shipping_address);
+  if (!String(customerText || '').trim() || jalanLama.length < 10 || !rapat(alamat).includes(jalanLama)) return customerText;
+  const kodePos = String(lama?.shipping_postal_code || '').trim() || String(lama?.shipping_address || '').match(/(?<!\d)\d{5}(?!\d)/)?.[0] || '';
+  return `${customerText}\n${String(lama?.customer_name || '')}\n${kodePos}`;
+}
+
 /** Kalimat galat untuk model. */
 export function ungroundedMessage(problems: string[]): string {
   // Kalimat contoh mengikuti data yang kurang. Model cenderung meniru contoh, jadi contoh inilah

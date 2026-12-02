@@ -4,7 +4,9 @@ import {
   buildAcademyVideoMap,
   buildAcademyProductMap,
   buildOngkirText,
+  alamatTerakhir,
   buildProductText,
+  pesananTerakhir,
   fetchJntStatus,
   formatAcademyProductDetail,
 } from '../_shared/wa/tools-core.mjs';
@@ -15,6 +17,7 @@ import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
+import { denganDataLama, findUngroundedClosingData } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
 /**
@@ -581,6 +584,20 @@ async function findLeadsByKontak(kontak: string): Promise<any[]> {
 /** Status pesanan yang membuat customer dianggap LAMA. Belum Bayar & Dibatalkan tidak dihitung. */
 const COUNTED_ORDER_STATUS = new Set(['diproses', 'dikirim', 'selesai']);
 
+/** Pagar nama/kode pos: kalau customer memakai alamat pesanan lamanya, data pesanan itu ikut sah. Gagal baca = teks apa adanya. */
+async function teksPagar(ctx: ToolContext, nomor: string, alamat: unknown): Promise<string> {
+  const teks = ctx.customerText || '';
+  const phone = normPhone(nomor);
+  if (!teks || !phone) return teks;
+  try {
+    const json = await opsFetch(`/api/ops/orders?search=${encodeURIComponent(phone)}&limit=50`);
+    const milik = (json?.orders || []).filter((o: any) => normPhone(o.customer_whatsapp) === phone);
+    return denganDataLama(teks, alamat, pesananTerakhir(milik));
+  } catch {
+    return teks;
+  }
+}
+
 /** true = belum pernah punya pesanan terhitung; null = riwayat tidak terbaca. */
 async function isFirstPurchase(nomor: string): Promise<boolean | null> {
   const phone = normPhone(nomor);
@@ -740,6 +757,15 @@ export async function executeTool(
       case 'rekap_pesanan': {
         const items = Array.isArray(args.items) ? args.items : [];
         if (!items.length) return { isError: true, text: 'items wajib diisi.' };
+
+        // Nama penerima dicek SEJAK rekap (2 Des 2026: nama profil WA "Ahmad Wahyudin" lolos sampai sesudah transfer).
+        if (String(args.nama || '').trim() && !ctx.proofs?.mediaIds.size) {
+          const nomorRekap = String(args.nomor || ctx.senders.get(String(args.inbox_id || '')) || '');
+          const teks = await teksPagar(ctx, nomorRekap, args.alamat);
+          if (findUngroundedClosingData(args, teks).some((p) => p.startsWith('nama'))) {
+            return { isError: true, text: 'Nama penerima belum pernah ditulis customer (jangan pakai nama profil WhatsApp). Tanya dulu: "Ka, nama penerima paketnya siapa ya?"' };
+          }
+        }
 
         const [productsJson, variantsJson] = await Promise.all([
           opsFetch('/api/ops/products'),
@@ -963,6 +989,11 @@ export async function executeTool(
           });
           blocks.push(`${returns.length} retur/tukar size ditemukan (read-only):\n${lines.join('\n')}`);
         }
+        // Alamat hanya untuk nomor yang SEDANG chat: nomor/resi orang lain tidak membuka alamat.
+        if (phone && [...ctx.senders.values()].some((s) => normPhone(s) === phone)) {
+          const alamat = alamatTerakhir(orders);
+          if (alamat) blocks.push(alamat);
+        }
         return { text: blocks.join('\n\n') };
       }
 
@@ -1059,6 +1090,7 @@ export async function executeTool(
       case 'catat_closing':
         // inbox_id dibetulkan ke pesan BERGAMBAR customer yang sama kalau model lupa/menunjuk pesan teks
         // (bukti transfer sering dikirim sebelum data alamat lengkap).
+        ctx.customerText = await teksPagar(ctx, String(args.nomor || ''), args.alamat);
         return await runClosing(resolveProofInboxId(args, ctx.proofs), ctx, {
           opsFetch,
           adminWa: ADMIN_WA,
