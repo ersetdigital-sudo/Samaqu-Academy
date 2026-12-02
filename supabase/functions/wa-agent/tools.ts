@@ -17,7 +17,7 @@ import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
-import { denganDataLama, findUngroundedClosingData } from './closing-guard.ts';
+import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
 /**
@@ -1091,6 +1091,9 @@ export async function executeTool(
         // inbox_id dibetulkan ke pesan BERGAMBAR customer yang sama kalau model lupa/menunjuk pesan teks
         // (bukti transfer sering dikirim sebelum data alamat lengkap).
         ctx.customerText = await teksPagar(ctx, String(args.nomor || ''), args.alamat);
+        if (!adaFotoBukti(ctx.proofs?.mediaIds, resolveProofInboxId(args, ctx.proofs).inbox_id)) {
+          return { isError: true, text: PESAN_TANPA_FOTO };
+        }
         return await runClosing(resolveProofInboxId(args, ctx.proofs), ctx, {
           opsFetch,
           adminWa: ADMIN_WA,
@@ -1337,6 +1340,7 @@ export async function executeTool(
         const inboxId = args.inbox_id ? String(args.inbox_id) : '';
         const mediaUrl = String(args.url || '').trim();
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
+        if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
 
         // Pengaman: foto katalog harus berpasangan dengan keterangan produk yang sama. Hanya menolak kalau jelas
         // salah (mis. foto Kandora Navy dengan keterangan "Kandora Broken White"); selebihnya lolos. Lihat media-pairing.ts.

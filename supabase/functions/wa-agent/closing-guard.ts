@@ -103,6 +103,20 @@ export function denganDataLama(
   return `${customerText}\n${String(lama?.customer_name || '')}\n${kodePos}`;
 }
 
+/**
+ * Pengaman 2 Des 2026: customer membalas "Sudah" (tanpa foto) tapi bot mencatat closing dan membalas "bukti sudah kami
+ * terima". Tanpa satu pun foto di percakapan, keduanya ditolak server. Foto yang BUKAN bukti tetap lolos (cek mutasi admin).
+ */
+export const PESAN_TANPA_FOTO =
+  'DITOLAK: belum ada FOTO bukti transfer di chat ini. Teks seperti "sudah" atau "ok" BUKAN bukti. Closing tidak dicatat dan ' +
+  'JANGAN menulis bukti sudah diterima. Kalau customer bilang sudah transfer, minta: "Boleh kirim foto bukti transfernya Ka?"';
+
+export const adaFotoBukti = (mediaIds: Set<string> | undefined, inboxId: unknown): boolean =>
+  Boolean(mediaIds?.has(String(inboxId ?? '').trim()));
+
+export const mengakuTerimaBukti = (pesan: unknown): boolean =>
+  /bukti\s+(transfer|pembayaran|ongkir)[^\n]{0,70}?(sudah|sdh|saya)\s+(kami\s+|saya\s+)?terima/i.test(String(pesan ?? ''));
+
 /** Kalimat galat untuk model. */
 export function ungroundedMessage(problems: string[]): string {
   // Kalimat contoh mengikuti data yang kurang. Model cenderung meniru contoh, jadi contoh inilah

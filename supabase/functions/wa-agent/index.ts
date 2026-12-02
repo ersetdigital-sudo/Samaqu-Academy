@@ -21,7 +21,7 @@ import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
 import { collectProofs, historyText } from './history.ts';
-import { customerTextFrom } from './closing-guard.ts';
+import { customerTextFrom, mengakuTerimaBukti } from './closing-guard.ts';
 import { ATURAN_BUKTI_DULUAN } from './bukti-duluan.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
@@ -1004,7 +1004,7 @@ Deno.serve(async (req) => {
     // Pengaman: model sudah menyusun balasan tapi TIDAK memanggil kirim_wa sama sekali.
     // Hanya jalan kalau belum ada satu pun balasan terkirim di run ini.
     const outgoing = cleanForCustomer(answer);
-    if (outgoing && ctx.outbox.length === 0) {
+    if (outgoing && ctx.outbox.length === 0 && !(!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(outgoing))) {
       trace.event('model menyusun balasan tapi tidak memanggil kirim_wa: balasan teksnya dikirim otomatis oleh pengaman');
       const unanswered = items.filter((item) => !ctx.handled.has(String(item.id)));
       if (unanswered.length >= 1) {
