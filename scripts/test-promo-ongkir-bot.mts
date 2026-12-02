@@ -89,8 +89,8 @@ test('ON: rekap memakai ongkir setelah promo, tarif asli dicoret, total benar', 
   const dua = [...layanan, { name: 'ECO', cost: 8000, payCost: 4800, discount: 3200, promoLabel: 'Hemat ongkir 40%' }];
   const pilih = baru.buildRekap({ lines, services: dua });
   assert.equal(pilih.final, false);
-  assert.match(pilih.customerText, /J&T EZ Rp6\.600 \(Hemat ongkir 40%, hemat Rp4\.400\) \(2-4 hari\), total Rp905\.600/);
-  assert.match(pilih.customerText, /J&T ECO Rp4\.800 .*total Rp903\.800/);
+  assert.match(pilih.customerText, /J&T EZ ~Rp11.000~ Rp6.600 \(Hemat ongkir 40%, hemat Rp4\.400\) \(2-4 hari\), total Rp905\.600/);
+  assert.match(pilih.customerText, /J&T ECO ~Rp8.000~ Rp4.800 .*total Rp903\.800/);
 });
 
 test('label baru "Hemat ongkir Rp..." tidak ditulis ganda (rekap dan cek_ongkir)', () => {
@@ -100,7 +100,7 @@ test('label baru "Hemat ongkir Rp..." tidak ditulis ganda (rekap dan cek_ongkir)
   ];
   const pilih = baru.buildRekap({ lines, services: layanan });
   assert.doesNotMatch(pilih.customerText, /hemat Rp4\.400/);
-  assert.match(pilih.customerText, /J&T EZ Rp6\.600 \(Hemat ongkir Rp4\.400\)/);
+  assert.match(pilih.customerText, /J&T EZ ~Rp11.000~ Rp6.600 \(Hemat ongkir Rp4\.400\)/);
   const teks = baruCore.buildOngkirText({ rows: [{ service: 'EZ', cost: 72000, payCost: 52000, discount: 20000, promoLabel: 'Hemat ongkir Rp20.000' }], kota: 'Depok', kecamatan: 'Sukmajaya', berat_gram: 1000 });
   assert.doesNotMatch(teks, /hemat Rp20\.000\)/);
   assert.match(teks, /customer bayar Rp52\.000 \(Hemat ongkir Rp20\.000\)/);
