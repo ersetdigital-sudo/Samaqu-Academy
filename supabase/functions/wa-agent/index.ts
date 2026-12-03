@@ -21,6 +21,7 @@ import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
 import { collectProofs, historyText } from './history.ts';
+import { priceRows, priceTable, wrongPrice } from './price-guard.ts';
 import { customerTextFrom, iyaSesudahPenutup, mengakuTerimaBukti } from './closing-guard.ts';
 import { ATURAN_BUKTI_DULUAN } from './bukti-duluan.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
@@ -794,6 +795,16 @@ Deno.serve(async (req) => {
     // Tulisan customer untuk pagar closing: kode pos/nama yang tidak pernah ia tulis ditolak catat_closing.
     ctx.customerText = customerTextFrom(items);
 
+    // Pengaman harga: daftar resmi dibaca ulang tiap run; gagal baca = run tetap jalan tanpa pengaman.
+    try {
+      ctx.priceRows = priceRows((await opsFetch('/api/ops/products'))?.items || []);
+    } catch (error) {
+      console.error('daftar harga tidak terbaca', error);
+    }
+    ctx.chatLines = items.flatMap((item: any) =>
+      [...(item.riwayat || []).flatMap((h: any) => [h.message, h.reply_text]), item.message].filter(Boolean).map(String),
+    );
+
     const question = items.map((item) => String(item.message || '')).join('\n').slice(0, 2000);
     ctx.adLead = looksLikeAdLead(question);
     const memory = await memoryContext(service);
@@ -808,6 +819,7 @@ Deno.serve(async (req) => {
       memory ? `MEMORI ORGANISASI (sudah disetujui):\n${memory}` : '',
       promoStatusContext(promoStatus),
       bonusStock,
+      priceTable(ctx.priceRows || []),
       // proof_url tidak perlu dikirim model: server mengisinya dari pesan bukti, dan
       // URL bertanda tangan yang panjang membuat markup kepotong.
       'ATURAN TEKNIS: closing cukup SATU panggilan catat_closing (sekaligus membuat draft Perlu Review dan mengabari admin; tool buat_draft_transaksi sudah tidak ada). Isi nomor, nominal, inbox_id pesan bukti, items (product_id dari cari_produk, color, size, quantity), nama, alamat lengkap, kecamatan, kota, provinsi, kode_pos, pesanan, kurir, ongkir (dan ongkir_asli kalau rekap_pesanan menyebutnya). Jangan sertakan proof_url atau free_cover_hanger — server yang mengisi.',
@@ -1026,7 +1038,7 @@ Deno.serve(async (req) => {
     // Pengaman: model sudah menyusun balasan tapi TIDAK memanggil kirim_wa sama sekali.
     // Hanya jalan kalau belum ada satu pun balasan terkirim di run ini.
     const outgoing = cleanForCustomer(answer);
-    if (outgoing && ctx.outbox.length === 0 && !(!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(outgoing))) {
+    if (outgoing && ctx.outbox.length === 0 && !(!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(outgoing)) && !wrongPrice(outgoing, ctx.chatLines || [], ctx.priceRows || [])) {
       trace.event('model menyusun balasan tapi tidak memanggil kirim_wa: balasan teksnya dikirim otomatis oleh pengaman');
       const unanswered = items.filter((item) => !ctx.handled.has(String(item.id)));
       if (unanswered.length >= 1) {

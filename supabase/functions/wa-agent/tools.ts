@@ -17,6 +17,7 @@ import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
+import { wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
@@ -532,6 +533,9 @@ export interface ToolContext {
   handled: Set<string>;
   /** Pesan yang akan dikirim (hanya terisi di mode dry, untuk diperiksa). */
   outbox: Array<{ nomor: string; pesan: string; inbox_id?: string }>;
+  /** Daftar harga resmi + isi chat (lama → baru) untuk pengaman harga sebelum kirim. */
+  priceRows?: PriceRow[];
+  chatLines?: string[];
   /** true = pesan pembuka cocok pola iklan (Create Your Price / cara order). */
   adLead?: boolean;
   /** Supabase Academy, untuk catat_closing (tabel wa_closings). */
@@ -1341,6 +1345,8 @@ export async function executeTool(
         const mediaUrl = String(args.url || '').trim();
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
         if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
+        const hargaSalah = wrongPrice(pesan, ctx.chatLines || [], ctx.priceRows || []);
+        if (hargaSalah) return { isError: true, text: hargaSalah };
 
         // Pengaman: foto katalog harus berpasangan dengan keterangan produk yang sama. Hanya menolak kalau jelas
         // salah (mis. foto Kandora Navy dengan keterangan "Kandora Broken White"); selebihnya lolos. Lihat media-pairing.ts.
