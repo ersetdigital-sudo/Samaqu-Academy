@@ -274,6 +274,27 @@ export function buildOngkirText({ rows, kota, kecamatan, berat_gram, configured 
  * Alamat pada pesanan sah TERAKHIR (daftar `orders` urut terbaru dulu, sudah disaring ke nomor customer itu).
  * Pesanan reseller dilewati: penerimanya pelanggan si reseller. "" = tidak ada yang bisa dipakai.
  */
+/**
+ * Kelompokkan hasil pencarian pesanan per nomor WA untuk nama yang dicari (semua kata harus ada di nama pemesan).
+ * Pesanan reseller dilewati: nama dan nomornya bukan milik pembeli langsung. `orders` urut terbaru dulu.
+ */
+export function pelangganDariNama(orders, nama, normPhone) {
+  const kata = String(nama || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const hasil = new Map();
+  for (const o of orders || []) {
+    const phone = normPhone(o.customer_whatsapp);
+    const pemesan = String(o.customer_name || "").toLowerCase();
+    if (!kata.length || !phone || o.reseller_id || hasil.has(phone) || !kata.every((k) => pemesan.includes(k))) continue;
+    hasil.set(phone, {
+      phone,
+      nama: String(o.customer_name || "").trim(),
+      kota: String(o.shipping_city || "").split(",").pop().trim(),
+      terakhir: o.created_at,
+    });
+  }
+  return [...hasil.values()];
+}
+
 export function pesananTerakhir(orders) {
   return (orders || []).find((x) =>
     ["diproses", "dikirim", "selesai"].includes(String(x.status || "")) &&

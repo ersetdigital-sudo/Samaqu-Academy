@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextproto
 import { z } from 'npm:zod@4.6.7';
 import {
   alamatTerakhir,
+  pelangganDariNama,
   buildAcademyPhotoMap,
   buildAcademyProductMap,
   buildAcademyVideoMap,
@@ -1071,23 +1072,46 @@ function buildServer(): McpServer {
         'Cek apakah nomor WhatsApp ini customer BARU atau LAMA dari riwayat pesanan (Lunas, Dikirim, Selesai dihitung; ' +
         'Belum Bayar dan Dibatalkan tidak). Status lead TIDAK dipakai. Juga memutuskan kelayakan promo free cover + hanger ' +
         '(saklar promo aktif, customer baru, DAN stok cover ada). Untuk customer LAMA juga memberi alamat dan barang pesanan terakhir. ' +
-        'Pakai sebelum menawarkan promo, cross-selling cover, atau membuat draft pesanan. HANYA MEMBACA.',
+        'Pakai sebelum menawarkan promo, cross-selling cover, atau membuat draft pesanan. HANYA MEMBACA. ' +
+        'Bisa dicari lewat NAMA kalau nomornya belum ada (mis. admin menulis "cek Sadam"): langsung panggil dengan `nama`, jangan minta admin mencari nomor dulu.',
       inputSchema: {
-        nomor: z.string().min(8).describe('Nomor WhatsApp customer (08xx / 628xx / +628xx)'),
+        nomor: z.string().optional().describe('Nomor WhatsApp customer (08xx / 628xx / +628xx). Utamakan ini kalau ada.'),
+        nama: z.string().optional().describe('Nama customer, dipakai kalau nomor belum ada'),
         kategori: z.enum(['Thobe', 'Kandora', 'Koko']).optional().describe('Kategori produk yang dibeli, untuk memilih cover yang cocok'),
       },
     },
-    async ({ nomor, kategori }) => {
+    async ({ nomor, nama, kategori }) => {
       try {
-        const phone = normPhone(nomor);
-        if (phone.length < 8) return failure('Nomor tidak valid. Minta nomor WhatsApp customer yang benar.');
+        let phone = normPhone(nomor);
+        let dariNama = '';
+        if (phone.length < 8) {
+          const cari = String(nama || '').trim();
+          if (cari.length < 3) return failure('Isi nomor WhatsApp, atau nama minimal 3 huruf.');
+          // Server mencari kata terpanjang; kecocokan semua kata disaring di sini (urutan nama boleh beda).
+          const kunci = cari.split(/\s+/).sort((a, b) => b.length - a.length)[0];
+          const hasil = await opsFetch(`/api/ops/orders?search=${encodeURIComponent(kunci)}&limit=500`);
+          if (!Array.isArray(hasil?.orders)) return text('Riwayat pesanan TIDAK TERBACA. Tanya admin.');
+          const orang = pelangganDariNama(hasil.orders, cari, normPhone);
+          if (!orang.length) {
+            return text(`Tidak ada pesanan atas nama "${cari}". Bisa jadi customer baru atau namanya ditulis lain; minta nomor WhatsApp-nya.`);
+          }
+          if (orang.length > 1) {
+            return text(
+              `${orang.length} orang cocok dengan "${cari}". JANGAN menebak: tanyakan admin yang mana, lalu panggil lagi dengan nomornya.\n` +
+                orang.slice(0, 10).map((o) => `• ${o.nama}, ${o.kota || '-'}, 0${o.phone}, order terakhir ${formatTanggal(o.terakhir)}`).join('\n'),
+            );
+          }
+          phone = normPhone(orang[0].phone);
+          dariNama = `Ditemukan lewat nama: ${orang[0].nama}, 0${phone}.`;
+        }
         const json = await opsFetch(`/api/ops/orders?search=${encodeURIComponent(phone)}&limit=50`);
         if (!Array.isArray(json?.orders)) {
           return text('Riwayat pesanan TIDAK TERBACA. Jangan menjanjikan promo; tanya admin.');
         }
         const orders = (json.orders as any[]).filter((o) => normPhone(o.customer_whatsapp) === phone);
         const terhitung = orders.filter((o) => STATUS_TERHITUNG.has(String(o.status || '')));
-        const lines: string[] = [`Nomor ${nomor}: ${orders.length} pesanan ditemukan, ${terhitung.length} terhitung (Lunas/Dikirim/Selesai).`];
+        const lines: string[] = [`Nomor ${phone}: ${orders.length} pesanan ditemukan, ${terhitung.length} terhitung (Lunas/Dikirim/Selesai).`];
+        if (dariNama) lines.unshift(dariNama);
         if (orders.length) {
           lines.push(
             'Riwayat terbaru: ' +
