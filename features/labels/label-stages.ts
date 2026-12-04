@@ -63,14 +63,14 @@ export const LABEL_STAGES: LabelStage[] = [
   },
   {
     id: 'tukar-size-warna',
-    name: 'Tukar Size & Warna',
+    name: 'Tuker Size & Warna',
     step: 'Minta tukar',
     definition: 'Customer minta tukar size atau warna.',
     criteria: [
       'Customer minta tukar size atau warna',
     ],
     actions: [
-      'Pasang label Tukar Size & Warna',
+      'Pasang label Tuker Size & Warna',
     ],
     mistakes: [
       'Permintaan tukar tidak diberi label sehingga terlewat',
@@ -112,7 +112,7 @@ export const LABEL_STAGES: LabelStage[] = [
 
 export const LABEL_RULES: string[] = [
   'Ganti label sebelum pindah ke chat lain.',
-  'Nama label baku: Leads Baru, Menunggu Pembayaran, Closing, Tukar Size & Warna, Repeat, GoSend. Jangan buat varian nama.',
+  'Nama label baku: Leads Baru, Menunggu Pembayaran, Closing, Tuker Size & Warna, Repeat, GoSend. Jangan buat varian nama.',
   'Label yang sudah tidak berlaku dilepas, mis. Menunggu Pembayaran diganti Closing.',
   'Satu chat boleh punya lebih dari satu label: Closing + Repeat, Closing + GoSend, atau ketiganya.',
   'Label menempel di chat, bukan di nama kontak atau di grup.',
