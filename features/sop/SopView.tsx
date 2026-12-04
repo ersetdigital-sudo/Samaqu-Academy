@@ -68,6 +68,12 @@ export function SopView() {
             purpose: String(values.purpose),
             steps: Array.isArray(values.steps) ? values.steps : [],
             notes: String(values.notes ?? ''),
+            docNo: String(values.docNo ?? ''),
+            scope: String(values.scope ?? ''),
+            executor: String(values.executor ?? ''),
+            supervisor: String(values.supervisor ?? ''),
+            madeBy: String(values.madeBy ?? ''),
+            approvedBy: String(values.approvedBy ?? ''),
             sample: false,
             updatedAt: Date.now(),
           };

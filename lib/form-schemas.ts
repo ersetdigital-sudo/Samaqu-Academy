@@ -377,6 +377,12 @@ export const JOB_DESK_FIELDS: RecordField[] = [
 
 export const SOP_FIELDS: RecordField[] = [
   { key: 'title', label: 'Judul SOP', required: true, full: true },
+  { key: 'docNo', label: 'Nomor Dokumen', hint: 'Opsional, mis. SOP-CS-001.' },
+  { key: 'scope', label: 'Ruang Lingkup', full: true },
+  { key: 'executor', label: 'Pelaksana' },
+  { key: 'supervisor', label: 'Pengawas' },
+  { key: 'madeBy', label: 'Dibuat oleh' },
+  { key: 'approvedBy', label: 'Disetujui oleh' },
   {
     key: 'purpose',
     label: 'Tujuan',
@@ -391,7 +397,7 @@ export const SOP_FIELDS: RecordField[] = [
     type: 'list',
     required: true,
     full: true,
-    hint: 'Satu langkah per baris, urut dari langkah pertama.',
+    hint: 'Satu langkah per baris. Tulis "Kondisi: tindakan" supaya tampil di dua kolom.',
   },
   {
     key: 'notes',

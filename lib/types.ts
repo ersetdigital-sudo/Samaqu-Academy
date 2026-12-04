@@ -217,6 +217,12 @@ export interface Sop extends BaseContent {
   purpose: string;
   steps: string[];
   notes: string;
+  docNo?: string;
+  scope?: string;
+  executor?: string;
+  supervisor?: string;
+  madeBy?: string;
+  approvedBy?: string;
 }
 
 export interface ContentCollections {

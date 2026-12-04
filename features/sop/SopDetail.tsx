@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { Sop } from '@/lib/types';
 import { formatDate } from '@/lib/utils/format';
@@ -69,67 +69,119 @@ function SopMenu({ onDelete }: { onDelete: () => void }) {
   );
 }
 
-/** Kartu detail SOP terpilih. Hanya menampilkan field yang memang ada di data. */
+/** "Kondisi: tindakan" jadi dua kolom; langkah tanpa pola itu tampil utuh. */
+function splitStep(step: string): [string, string] {
+  const at = step.indexOf(': ');
+  return at > 0 && at <= 90 ? [step.slice(0, at), step.slice(at + 2)] : ['', step];
+}
+
+/** Kartu detail SOP terpilih, disusun seperti dokumen SOP. Bagian yang datanya kosong disembunyikan. */
 export function SopDetail({ item, canManage, onEdit, onDelete }: SopDetailProps) {
+  const rows = item.steps.map(splitStep);
+  const split = rows.some(([when]) => when);
+  const people = [
+    ['Pelaksana', item.executor],
+    ['Pengawas', item.supervisor],
+  ].filter(([, name]) => name);
+
+  const sections: [string, ReactNode][] = [['Tujuan', <p key="p">{item.purpose}</p>]];
+  if (item.scope) sections.push(['Ruang Lingkup', <p key="s">{item.scope}</p>]);
+  if (people.length) {
+    sections.push([
+      'Penanggung Jawab',
+      <dl className="sop-people" key="o">
+        {people.map(([role, name]) => (
+          <div key={role}>
+            <dt>{role}</dt>
+            <dd>{name}</dd>
+          </div>
+        ))}
+      </dl>,
+    ]);
+  }
+  sections.push([
+    'Prosedur',
+    <table className="sop-table" key="t">
+      <thead>
+        <tr>
+          <th>No</th>
+          {split ? <th>Kondisi</th> : null}
+          <th>{split ? 'Tindakan' : 'Kegiatan'}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([when, action], index) => (
+          <tr key={`${index}-${action}`}>
+            <td>{index + 1}</td>
+            {split && when ? <td className="when">{when}</td> : null}
+            <td colSpan={split && !when ? 2 : 1}>{action}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>,
+  ]);
+  if (item.notes) sections.push(['Catatan Penting', <p key="n">{item.notes}</p>]);
+  if (item.madeBy || item.approvedBy) {
+    sections.push([
+      'Pengesahan',
+      <div className="sop-sign" key="g">
+        <div>
+          <span>Dibuat oleh</span>
+          <b>{item.madeBy || '—'}</b>
+        </div>
+        <div>
+          <span>Disetujui oleh</span>
+          <b>{item.approvedBy || '—'}</b>
+        </div>
+      </div>,
+    ]);
+  }
+
   return (
     <article className="card sop-detail" id="sop-detail">
-      <div className="sop-detail-head">
-        <h2>{item.title}</h2>
-        {canManage ? (
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn sm" onClick={() => onEdit(item)}>
-              <Icon name="pencil" />
-              Edit
-            </button>
-            <SopMenu onDelete={() => onDelete(item)} />
-          </div>
-        ) : null}
-      </div>
-
-      {item.updatedAt ? (
-        <div className="sop-meta">
-          <span className="sop-meta-ic">
-            <Icon name="refresh-cw" size={16} />
-          </span>
-          <div>
-            <div className="sop-meta-l">Terakhir Direvisi</div>
-            <div className="sop-meta-v">{formatDate(item.updatedAt)}</div>
-          </div>
+      {canManage ? (
+        <div className="sop-tools">
+          <button type="button" className="btn sm" onClick={() => onEdit(item)}>
+            <Icon name="pencil" />
+            Edit
+          </button>
+          <SopMenu onDelete={() => onDelete(item)} />
         </div>
       ) : null}
 
-      <div className="note gn sop-purpose">
-        <Icon name="target" />
-        <div>
-          <b>Tujuan</b>
-          <div>{item.purpose}</div>
+      <header className="sop-kop">
+        <div className="sop-kop-brand">
+          <b>SAMAQU</b>
+          <span>Customer Service</span>
         </div>
-      </div>
-
-      <section className="card flat sop-steps">
-        <div className="kh">
-          <Icon name="clipboard-list" />
-          <h3>Langkah Prosedur</h3>
+        <div className="sop-kop-title">
+          <span>Standar Operasional Prosedur</span>
+          <h2>{item.title}</h2>
         </div>
-        <ol className="steps">
-          {item.steps.map((step, index) => (
-            <li key={`${index}-${step}`}>{step}</li>
-          ))}
-        </ol>
-      </section>
+        <dl className="sop-kop-meta">
+          {item.docNo ? (
+            <div>
+              <dt>No. Dokumen</dt>
+              <dd>{item.docNo}</dd>
+            </div>
+          ) : null}
+          {item.updatedAt ? (
+            <div>
+              <dt>Direvisi</dt>
+              <dd>{formatDate(item.updatedAt)}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </header>
 
-      {item.notes ? (
-        <details className="sop-acc" key={item.id}>
-          <summary>
-            <span className="row" style={{ gap: 10 }}>
-              <Icon name="info" />
-              <b>Catatan Penting</b>
-            </span>
-            <Icon name="chevron-right" className="sop-acc-chev" />
-          </summary>
-          <div className="sop-acc-body">{item.notes}</div>
-        </details>
-      ) : null}
+      {sections.map(([title, body], index) => (
+        <section className="sop-sec" key={title}>
+          <h3>
+            {index + 1}. {title}
+          </h3>
+          {body}
+        </section>
+      ))}
     </article>
   );
 }
