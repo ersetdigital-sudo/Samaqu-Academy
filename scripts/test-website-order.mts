@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { pendingWebsiteOrder, websiteOrderNote } from '../supabase/functions/wa-agent/website-order.ts';
+const now = Date.parse('2026-12-04T10:00:00Z');
+const base = { order_number: 'SMQ-20260101-001', payment_status: 'unpaid', status: 'belum_bayar', created_at: '2026-12-04T09:43:00Z', total: 371600, customer_name: 'Budi Santoso ' };
+assert.equal(pendingWebsiteOrder([base], now), base);
+assert.equal(pendingWebsiteOrder([{ ...base, payment_status: 'paid' }], now), undefined);
+assert.equal(pendingWebsiteOrder([{ ...base, status: 'dibatalkan' }], now), undefined);
+assert.equal(pendingWebsiteOrder([{ ...base, order_number: 'OPS-1' }], now), undefined);
+assert.equal(pendingWebsiteOrder([{ ...base, created_at: '2026-11-20T00:00:00Z' }], now), undefined);
+assert.match(websiteOrderNote(base), /"Terima kasih Ka Budi, bukti transfer untuk pesanan SMQ-20260101-001 sudah saya terima, nominalnya Rp371\.600\."/);
+console.log('website-order OK');

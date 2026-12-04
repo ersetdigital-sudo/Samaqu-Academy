@@ -544,6 +544,8 @@ export const WA_TOOLS: MimoToolDefinition[] = [
 
 export interface ToolContext {
   dry: boolean;
+  /** Pesanan website belum lunas milik pengirim yang mengirim gambar; lihat website-order.ts. */
+  websiteOrder?: any;
   /** inbox_id → nomor pengirim, dari pesan yang diklaim run ini. */
   senders: Map<string, string>;
   /** inbox_id yang sudah dibalas/dilewati, cegah dobel dalam satu run. */
@@ -1109,6 +1111,10 @@ export async function executeTool(
       }
 
       case 'catat_closing':
+        // Pembayaran pesanan website tidak dicatat sebagai closing chat (jadi dobel); admin yang memverifikasi.
+        if (ctx.websiteOrder && Number(args.nominal) === Number(ctx.websiteOrder.total)) {
+          return { isError: true, text: `Ini pembayaran pesanan website ${ctx.websiteOrder.order_number}: jangan catat closing dan jangan tanya data. Panggil teruskan_admin.` };
+        }
         // inbox_id dibetulkan ke pesan BERGAMBAR customer yang sama kalau model lupa/menunjuk pesan teks
         // (bukti transfer sering dikirim sebelum data alamat lengkap).
         ctx.customerText = await teksPagar(ctx, String(args.nomor || ''), args.alamat);

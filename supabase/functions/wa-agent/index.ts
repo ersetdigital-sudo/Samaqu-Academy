@@ -19,6 +19,8 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
 import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
+import { normalizePhone } from '../_shared/wa/closing-core.mjs';
+import { pendingWebsiteOrder, websiteOrderNote } from './website-order.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
 import { collectProofs, historyText } from './history.ts';
 import { priceRows, priceTable, wrongPrice } from './price-guard.ts';
@@ -882,7 +884,20 @@ Deno.serve(async (req) => {
       ? 'CATATAN SISTEM: ada lampiran gambar yang gagal diunduh (mungkin kedaluwarsa). Jangan mengaku sudah melihatnya; minta customer kirim ulang kalau gambarnya perlu dibaca.\n'
       : '';
 
-    const userText = `${prefix}${imageNote}${inboxPrompt(items)}`;
+    // Bukti transfer pesanan website: datanya sudah di sistem, jangan ditanya ulang. Gagal baca = jalan seperti biasa.
+    let websiteNote = '';
+    if (imageParts.length) {
+      try {
+        const phone = normalizePhone(String(items.at(-1)?.sender || ''));
+        const json = phone ? await opsFetch(`/api/ops/orders?search=${encodeURIComponent(phone)}&limit=20`) : null;
+        ctx.websiteOrder = pendingWebsiteOrder((json?.orders || []).filter((o: any) => normalizePhone(o.customer_whatsapp) === phone));
+        if (ctx.websiteOrder) websiteNote = `${websiteOrderNote(ctx.websiteOrder)}
+`;
+      } catch (error) {
+        console.error('pesanan website tidak terbaca', error);
+      }
+    }
+    const userText = `${prefix}${imageNote}${websiteNote}${inboxPrompt(items)}`;
     trace.context(userText);
     if (droppedImages > 0) trace.event(`${droppedImages} lampiran gambar tidak bisa diunduh (kedaluwarsa), tidak dikirim ke model`);
     const messages: ToolChatMessage[] = [
