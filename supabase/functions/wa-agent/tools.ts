@@ -19,6 +19,7 @@ import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
+import { dropRepeatGreeting, isRepeatPhoto, type SenderRecent } from './reply-guards.ts';
 import { wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
@@ -116,7 +117,7 @@ function formatWaktu(iso: unknown): string {
   return `${tanggal} ${jam}`;
 }
 
-function normPhone(raw: unknown): string {
+export function normPhone(raw: unknown): string {
   return String(raw || '').replace(/\D/g, '').replace(/^0+/, '').replace(/^62/, '');
 }
 
@@ -546,6 +547,8 @@ export interface ToolContext {
   dry: boolean;
   /** Pesanan website belum lunas milik pengirim yang mengirim gambar; lihat website-order.ts. */
   websiteOrder?: any;
+  /** nomor (normPhone) → pesan masuk run ini + balasan 24 jam terakhir; lihat reply-guards.ts. */
+  recent?: Map<string, SenderRecent>;
   /** inbox_id → nomor pengirim, dari pesan yang diklaim run ini. */
   senders: Map<string, string>;
   /** inbox_id yang sudah dibalas/dilewati, cegah dobel dalam satu run. */
@@ -1370,7 +1373,7 @@ export async function executeTool(
 
       case 'kirim_wa': {
         const nomor = normPhone(args.nomor);
-        const pesan = cleanOutgoing(String(args.pesan || '').trim());
+        const pesan = dropRepeatGreeting(cleanOutgoing(String(args.pesan || '').trim()), ctx.recent?.get(nomor));
         const inboxId = args.inbox_id ? String(args.inbox_id) : '';
         const mediaUrl = String(args.url || '').trim();
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
@@ -1383,6 +1386,10 @@ export async function executeTool(
         if (mediaUrl) {
           const pairing = checkPhotoPairing(mediaUrl, pesan);
           if (!pairing.ok) return { isError: true, text: pairing.message };
+          const justSent = ctx.outbox.filter((m: any) => normPhone(m.nomor) === nomor).map((m: any) => String(m.url || ''));
+          if (isRepeatPhoto(mediaUrl, ctx.recent?.get(nomor), justSent)) {
+            return { isError: true, text: 'Foto ini sudah pernah dikirim ke customer ini. Pilih foto model/warna LAIN, atau balas tanpa foto. Jangan menyebut "beberapa model" kalau tidak mengirimnya.' };
+          }
         }
 
         // Trace: id pesan asal tetap dipakai saat kirim (retry memakai id yang sama).

@@ -21,6 +21,7 @@ import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
 import { normalizePhone } from '../_shared/wa/closing-core.mjs';
 import { pendingWebsiteOrder, websiteOrderNote } from './website-order.ts';
+import { normPhone } from './tools.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
 import { collectProofs, historyText } from './history.ts';
 import { priceRows, priceTable, wrongPrice } from './price-guard.ts';
@@ -884,6 +885,18 @@ Deno.serve(async (req) => {
       ? 'CATATAN SISTEM: ada lampiran gambar yang gagal diunduh (mungkin kedaluwarsa). Jangan mengaku sudah melihatnya; minta customer kirim ulang kalau gambarnya perlu dibaca.\n'
       : '';
 
+    // Rem foto/salam dobel. Gagal baca = tanpa rem, balasan tetap jalan.
+    ctx.recent = new Map();
+    for (const sender of new Set(items.map((item: any) => String(item.sender || '')).filter(Boolean))) {
+      const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const rows = await samaquGet(
+        `wa_inbox?select=reply_text,reply_media_url,created_at&sender=eq.${encodeURIComponent(sender)}&created_at=gte.${since}&order=created_at.desc&limit=100`,
+      ).catch(() => null);
+      ctx.recent.set(normPhone(sender), {
+        incoming: items.filter((item: any) => String(item.sender) === sender).map((item: any) => String(item.message || '')).join('\n'),
+        replies: (Array.isArray(rows) ? rows : []).map((r: any) => ({ text: String(r.reply_text || ''), media: String(r.reply_media_url || ''), at: r.created_at })),
+      });
+    }
     // Bukti transfer pesanan website: datanya sudah di sistem, jangan ditanya ulang. Gagal baca = jalan seperti biasa.
     let websiteNote = '';
     if (imageParts.length) {

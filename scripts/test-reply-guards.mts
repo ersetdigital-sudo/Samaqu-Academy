@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { dropRepeatGreeting, isRepeatPhoto } from '../supabase/functions/wa-agent/reply-guards.ts';
+const now = Date.parse('2026-12-04T13:39:00Z');
+const url = 'https://x/katalog/thobe/a/02.png';
+const recent = { incoming: 'Ada beberapa foto nya', replies: [{ text: "Wa'alaikumussalam Ka", media: url, at: '2026-12-04T12:25:00Z' }] };
+assert.equal(dropRepeatGreeting("Wa'alaikumussalam Ka. Siap, ini modelnya ya.", recent, now), 'Siap, ini modelnya ya.');
+assert.equal(dropRepeatGreeting("Wa'alaikumussalam Warahmatullahi Wabarakaatuh Ka. alhamdulillah.", recent, now), 'Alhamdulillah.');
+assert.equal(dropRepeatGreeting("Wa'alaikumussalam Ka.", recent, now), "Wa'alaikumussalam Ka.");
+assert.equal(dropRepeatGreeting("Wa'alaikumussalam Ka. Siap.", { ...recent, incoming: "Assalamu'alaikum min" }, now), "Wa'alaikumussalam Ka. Siap.");
+assert.equal(dropRepeatGreeting("Wa'alaikumussalam Ka. Siap.", { incoming: 'halo', replies: [] }, now), "Wa'alaikumussalam Ka. Siap.");
+assert.equal(dropRepeatGreeting('Siap Ka.', recent, now), 'Siap Ka.');
+assert.equal(isRepeatPhoto(url, recent), true);
+assert.equal(isRepeatPhoto(url + 'x', recent), false);
+assert.equal(isRepeatPhoto(url + 'x', recent, [url + 'x']), true);
+assert.equal(isRepeatPhoto(url, { ...recent, incoming: 'kirim lagi dong fotonya' }), false);
+assert.equal(isRepeatPhoto(url, { ...recent, incoming: 'ada foto lagi?' }), false);
+console.log('reply-guards OK');
