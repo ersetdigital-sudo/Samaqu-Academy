@@ -321,3 +321,54 @@ export function alamatTerakhir(orders) {
     kurang.length ? `Belum ada: ${kurang.join(", ")}. Tanyakan HANYA ini.` : "",
   ].filter(Boolean).join("\n");
 }
+
+/** Bulan acuan produk terlaris (WIB): 7 hari pertama datanya masih sedikit, pakai bulan lalu. */
+export function bulanTerlaris(bulan, now = new Date()) {
+  if (/^\d{4}-\d{2}$/.test(String(bulan || ""))) return String(bulan);
+  const wib = new Date(now.getTime() + 7 * 3600_000);
+  if (wib.getUTCDate() <= 7) wib.setUTCMonth(wib.getUTCMonth() - 1, 1);
+  return wib.toISOString().slice(0, 7);
+}
+
+/**
+ * Produk terlaris dari respons /api/ops/best-sellers + stok dari /api/ops/product-variants.
+ * `denganJumlah=false` (bot ke customer): hanya urutan, angka penjualan tidak dibocorkan. Omzet tidak pernah ikut.
+ */
+export function buildBestSellerText({ data, varianJson, kategori, limit, denganJumlah }) {
+  const norm = (v) => String(v || "").trim().toLowerCase();
+  const kat = norm(kategori);
+  const rows = (data?.modes?.series?.rows || [])
+    .filter((r) => r.units > 0 && !r.fallback && (!kat || norm(r.category) === kat))
+    .slice(0, Number(limit) || 5);
+  if (!rows.length) return "Belum ada data penjualan untuk itu. Jangan mengarang produk terlaris.";
+
+  const lines = rows.map((row, i) => {
+    const nama = String(row.name || "").split(" — ")[0];
+    const varian = (varianJson?.items || []).filter(
+      (v) =>
+        norm(v.product_name) === norm(nama) &&
+        norm(v.series_name) === norm(row.series) &&
+        (!row.kain || !v.jenis_kain_name || norm(v.jenis_kain_name) === norm(row.kain)),
+    );
+    const ready = [
+      ...new Set(
+        varian.flatMap((v) =>
+          Object.entries(v.stock_efektif || v.stock || {}).filter(([, n]) => Number(n) > 0).map(([size]) => size),
+        ),
+      ),
+    ];
+    const laku = [...(row.sizes || [])].sort((a, b) => b.units - a.units).slice(0, 3).map((s) => s.label);
+    return [
+      `${i + 1}. ${nama}${row.series ? ` (${row.series})` : ""}${row.kain ? ` — kain ${row.kain}` : ""}`,
+      denganJumlah ? ` — terjual ${row.units} pcs` : "",
+      laku.length ? ` — ukuran paling laku: ${laku.join(", ")}` : "",
+      varian.length ? (ready.length ? ` — ready: ${ready.join(", ")}` : " — STOK HABIS") : " — stok: cek cari_produk",
+    ].join("");
+  });
+  return [
+    `Produk terlaris ${data?.period?.label || ""} (urut dari paling laku):`,
+    ...lines,
+    "Sebelum menawarkan, cek harga dan stok dengan cari_produk. Jangan tawarkan yang STOK HABIS.",
+    ...(denganJumlah ? [] : ["Jangan menyebut angka penjualan ke customer."]),
+  ].join("\n");
+}

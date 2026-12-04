@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { buildBestSellerText, bulanTerlaris } from '../supabase/functions/_shared/wa/tools-core.mjs';
+assert.equal(bulanTerlaris('', new Date('2026-12-04T03:00:00Z')), '2026-11');
+assert.equal(bulanTerlaris('', new Date('2026-12-20T03:00:00Z')), '2026-12');
+assert.equal(bulanTerlaris('', new Date('2027-01-03T03:00:00Z')), '2026-12');
+assert.equal(bulanTerlaris('2026-10'), '2026-10');
+const data = { period: { label: 'November 2026' }, modes: { series: { rows: [{ name: 'Thobe Navy — Imalah', series: 'Imalah', kain: 'B-01', category: 'Thobe', units: 9, revenue: 123456, sizes: [{ label: 'XL', units: 5 }], fallback: false }] } } };
+const varianJson = { items: [{ product_name: 'Thobe Navy', series_name: 'Imalah', jenis_kain_name: 'B-01', stock_efektif: { L: 2, XL: 0 } }] };
+const admin = buildBestSellerText({ data, varianJson, denganJumlah: true });
+const bot = buildBestSellerText({ data, varianJson, denganJumlah: false });
+assert.ok(admin.includes('terjual 9 pcs') && admin.includes('ready: L'));
+assert.ok(!bot.includes('terjual') && !admin.includes('123456'));
+assert.ok(buildBestSellerText({ data, varianJson, kategori: 'Koko' }).startsWith('Belum ada data'));
+console.log('OK terlaris');

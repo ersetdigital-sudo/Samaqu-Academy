@@ -7,6 +7,8 @@ import {
   buildAcademyPhotoMap,
   buildAcademyProductMap,
   buildAcademyVideoMap,
+  buildBestSellerText,
+  bulanTerlaris,
   buildOngkirText,
   buildProductText,
   fetchJntStatus,
@@ -886,6 +888,32 @@ function buildServer(): McpServer {
         const link = `https://www.samaqu.id/id/cek-resi?awb=${encodeURIComponent(awb)}`;
         if (!status) return text(`Resi ${awb} belum ditemukan di pelacakan J&T.\nCek SAMAQU: ${link}`);
         return text(`Resi ${awb}: ${status}\nCek SAMAQU: ${link}`);
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    'produk_terlaris',
+    {
+      title: 'Produk terlaris',
+      description:
+        'Urutan produk paling laku dari penjualan asli (jumlah pcs, ukuran paling laku, ukuran yang masih ready). ' +
+        'Pakai saat ditanya best seller / paling laku / rekomendasi. Angka penjualan untuk admin, jangan disebut ke customer.',
+      inputSchema: {
+        kategori: z.string().optional().describe('Opsional: Thobe, Kandora, Koko, Vest, Kabak'),
+        bulan: z.string().optional().describe('Opsional YYYY-MM. Kosong = bulan berjalan (bulan lalu bila masih tanggal 1-7)'),
+        limit: z.number().int().min(1).max(15).optional().describe('Jumlah produk (default 5)'),
+      },
+    },
+    async ({ kategori, bulan, limit }) => {
+      try {
+        const [data, varianJson] = await Promise.all([
+          opsFetch(`/api/ops/best-sellers?month=${bulanTerlaris(bulan)}`),
+          opsFetch('/api/ops/product-variants?for=sale'),
+        ]);
+        return text(buildBestSellerText({ data, varianJson, kategori, limit, denganJumlah: true }));
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }

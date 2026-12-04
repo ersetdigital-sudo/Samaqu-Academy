@@ -9,6 +9,8 @@ import {
   pesananTerakhir,
   fetchJntStatus,
   formatAcademyProductDetail,
+  buildBestSellerText,
+  bulanTerlaris,
 } from '../_shared/wa/tools-core.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
@@ -380,6 +382,21 @@ export const WA_TOOLS: MimoToolDefinition[] = [
           produk: { type: 'string', description: 'Nama atau series produk, mis. Karim / Thobe Karim' },
         },
         required: ['produk'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'produk_terlaris',
+      description:
+        'Urutan produk paling laku dari penjualan asli. Pakai HANYA saat customer bertanya yang best seller / ' +
+        'paling laku / favorit, atau minta direkomendasikan tanpa punya pilihan. Harga tetap dari cari_produk.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kategori: { type: 'string', description: 'Opsional: Thobe, Kandora, Koko, Vest, Kabak' },
+        },
       },
     },
   },
@@ -1105,6 +1122,13 @@ export async function executeTool(
           rupiah,
         });
 
+      case 'produk_terlaris': {
+        const [data, varianJson] = await Promise.all([
+          opsFetch(`/api/ops/best-sellers?month=${bulanTerlaris('')}`),
+          opsFetch('/api/ops/product-variants?for=sale'),
+        ]);
+        return { text: buildBestSellerText({ data, varianJson, kategori: String((args as any)?.kategori || ''), limit: 5, denganJumlah: false }) };
+      }
       case 'info_series': {
         if (!ctx.service) return { isError: true, text: 'Database Academy tidak tersedia.' };
         const { data, error } = await ctx.service
