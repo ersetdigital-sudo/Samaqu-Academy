@@ -369,6 +369,6 @@ export function buildBestSellerText({ data, varianJson, kategori, limit, denganJ
     `Produk terlaris ${data?.period?.label || ""} (urut dari paling laku):`,
     ...lines,
     "Sebelum menawarkan, cek harga dan stok dengan cari_produk. Jangan tawarkan yang STOK HABIS.",
-    ...(denganJumlah ? [] : ["Jangan menyebut angka penjualan ke customer."]),
+    ...(denganJumlah ? [] : ["Jangan menyebut angka penjualan atau periode (jangan bilang "bulan ini") ke customer."]),
   ].join("\n");
 }
