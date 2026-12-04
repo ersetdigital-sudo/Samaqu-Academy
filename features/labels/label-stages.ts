@@ -1,9 +1,4 @@
-/** Tahapan label chat customer — satu sumber kebenaran untuk halaman /labels. */
-export interface LabelFollowUp {
-  title: string;
-  detail: string;
-}
-
+/** Label chat customer — satu sumber kebenaran untuk halaman /labels. */
 export interface LabelStage {
   id: string;
   name: string;
@@ -13,149 +8,127 @@ export interface LabelStage {
   criteria: string[];
   actions: string[];
   mistakes: string[];
-  followUps?: LabelFollowUp[];
 }
 
 export const LABEL_STAGES: LabelStage[] = [
   {
     id: 'leads-baru',
     name: 'Leads Baru',
-    step: 'Chat pertama masuk',
-    definition: 'Customer baru chat dan datanya belum ada sama sekali.',
+    step: 'Chat baru masuk',
+    definition: 'Customer baru chat.',
     criteria: [
-      'Chat pertama masuk, belum pernah dilayani admin mana pun',
-      'Nama, ukuran, alamat, atau nomor WhatsApp belum lengkap',
-      'Belum ada form atau invoice yang dikirim',
+      'Chat baru masuk',
     ],
     actions: [
-      'Balas maksimal 5 menit dan tanya kebutuhannya (produk, ukuran, warna)',
-      'Lengkapi data customer: nama, ukuran, alamat, nomor WhatsApp',
-      'Rekomendasikan produk dan ukuran, lalu kirim form atau invoice',
+      'Catat leads ke sistem',
+      'Pasang label Leads Baru',
     ],
     mistakes: [
-      'Chat dibiarkan tanpa balasan sampai customer hilang',
-      'Form atau invoice sudah terkirim tapi label masih Leads Baru',
+      'Chat belum dicatat sebagai leads',
+      'Chat dibiarkan tanpa label',
     ],
   },
   {
-    id: 'proses',
-    name: 'Proses',
-    step: 'Form/invoice terkirim',
-    definition: 'Form atau invoice sudah dikirim, tapi customer belum transfer.',
+    id: 'menunggu-pembayaran',
+    name: 'Menunggu Pembayaran',
+    step: 'Alamat lengkap, belum transfer',
+    definition: 'Customer sudah kirim alamat lengkap, tapi belum transfer.',
     criteria: [
-      'Form atau invoice sudah terkirim ke customer',
-      'Customer masih menimbang, tanya-tanya, atau minta diskon',
-      'Belum ada bukti transfer masuk',
+      'Alamat lengkap sudah dikirim customer',
+      'Belum transfer',
     ],
     actions: [
-      'Follow up H+1, H+2, H+3 dengan informasi baru (stok, jadwal produksi)',
-      'Bantu pilih ukuran atau bahan kalau customer masih ragu',
-      'Jangan chat tiap hari tanpa isi baru',
+      'Ganti label jadi Menunggu Pembayaran',
     ],
     mistakes: [
-      'Label masih Proses padahal customer sudah transfer',
-      'Menagih terus tanpa memberi informasi baru',
+      'Label masih Menunggu Pembayaran padahal customer sudah transfer',
     ],
   },
   {
     id: 'closing',
     name: 'Closing',
-    step: 'Transfer masuk + input dashboard admin',
-    definition: 'Customer sudah transfer dan transaksinya sudah diinput di dashboard admin.',
+    step: 'Sudah transfer',
+    definition: 'Customer sudah transfer.',
     criteria: [
-      'Bukti transfer masuk dan nominalnya sesuai invoice',
-      'Transaksi sudah diinput di dashboard admin',
-      'Nomor transaksi sudah tercatat di chat',
+      'Customer sudah transfer',
+      'Mutasi sudah dicek',
     ],
     actions: [
-      'Konfirmasi pembayaran diterima dan ucapkan terima kasih',
-      'Kirim estimasi produksi dan pengiriman',
-      'Simpan nomor transaksi di chat supaya mudah dicari',
+      'Cek mutasi dulu',
+      'Ganti label jadi Closing',
     ],
     mistakes: [
-      'Transfer masuk tapi transaksi belum diinput di dashboard admin',
-      'Label Closing dipasang sebelum nominal transfer dicek',
+      'Label Closing dipasang sebelum mutasi dicek',
     ],
   },
   {
-    id: 'dikirim',
-    name: 'Dikirim',
-    step: 'Resi sudah diinfokan',
-    definition: 'Resi sudah dikirim ke customer dan paket dalam perjalanan.',
+    id: 'tukar-size-warna',
+    name: 'Tukar Size & Warna',
+    step: 'Minta tukar',
+    definition: 'Customer minta tukar size atau warna.',
     criteria: [
-      'Resi dan nama ekspedisi sudah diinfokan ke customer',
-      'Paket sudah diserahkan ke ekspedisi',
-      'Customer belum konfirmasi paket diterima',
+      'Customer minta tukar size atau warna',
     ],
     actions: [
-      'Kirim nomor resi beserta cara cek posisi paket',
-      'Pantau posisi paket dan kabari customer kalau ada kendala ekspedisi',
-      'Ingatkan estimasi tiba dan minta foto atau video saat paket dibuka',
+      'Pasang label Tukar Size & Warna',
     ],
     mistakes: [
-      'Label Dikirim dipasang padahal produksi belum selesai',
-      'Label Selesai dipasang padahal customer belum konfirmasi terima',
+      'Permintaan tukar tidak diberi label sehingga terlewat',
     ],
   },
   {
-    id: 'selesai',
-    name: 'Selesai',
-    step: 'Paket sampai + 3 tindak lanjut',
-    definition: 'Paket sudah sampai ke customer dan kondisinya sudah dicek.',
+    id: 'repeat',
+    name: 'Repeat',
+    step: 'Beli lagi atau lebih dari 1',
+    definition: 'Beli lebih dari 1 barang, atau customer lama order lagi.',
     criteria: [
-      'Customer sudah konfirmasi paket diterima',
-      'Paket sudah dibuka dan dicek customer',
-      'Tidak ada komplain yang masih menggantung',
+      'Beli lebih dari 1 barang, atau customer lama order lagi',
+      'Sudah transfer',
     ],
     actions: [
-      'Jalankan tiga tindak lanjut wajib di bawah ini',
-      'Tutup dengan ucapan terima kasih dan tawaran bantuan ukuran',
-      'Chat tetap disimpan (tidak diarsip) untuk riwayat repeat order',
+      'Pasang 2 label: Closing dan Repeat',
     ],
     mistakes: [
-      'Selesai dipasang hanya karena paket sudah keluar dari gudang',
-      'Tiga tindak lanjut dilewat, jadi testimoni dan repeat order hilang',
+      'Hanya pasang Closing, label Repeat lupa',
     ],
-    followUps: [
-      {
-        title: 'Minta testimoni',
-        detail:
-          'Minta foto atau video customer memakai produknya, lalu tanyakan izin pemakaian untuk katalog dan konten.',
-      },
-      {
-        title: 'Cek ukuran pas',
-        detail:
-          'Tanya kenyamanan dan kecocokan ukurannya. Kalau tidak pas, arahkan ke prosedur tukar ukuran, jangan dibiarkan.',
-      },
-      {
-        title: 'Kirim promo repeat order',
-        detail:
-          'Kirim voucher atau diskon repeat order plus 1–2 rekomendasi produk lanjutan yang cocok dengan pembelian sebelumnya.',
-      },
+  },
+  {
+    id: 'gosend',
+    name: 'GoSend',
+    step: 'Minta kirim GoSend',
+    definition: 'Customer minta kirim pakai GoSend.',
+    criteria: [
+      'Customer minta kirim pakai GoSend',
+    ],
+    actions: [
+      'Pasang 2 label: Closing dan GoSend',
+      'Kalau juga Repeat, pasang ketiganya',
+    ],
+    mistakes: [
+      'Label GoSend lupa dipasang sehingga dikirim pakai kurir lain',
     ],
   },
 ];
 
 export const LABEL_RULES: string[] = [
-  'Label dipasang di chat pertama, maksimal 5 menit setelah balasan pertama dikirim.',
-  'Nama label baku: Leads Baru, Proses, Closing, Dikirim, Selesai. Jangan buat varian seperti "Leads", "Prospek", atau "Done".',
-  'Satu customer hanya punya satu label aktif. Pindah tahap = ganti label, bukan menumpuk beberapa label.',
-  'Pindah label hanya kalau kriteria tahap itu benar-benar sudah terpenuhi, bukan karena perkiraan.',
-  'Repeat order mulai lagi dari Proses (form/invoice baru), tidak kembali ke Leads Baru.',
+  'Ganti label sebelum pindah ke chat lain.',
+  'Nama label baku: Leads Baru, Menunggu Pembayaran, Closing, Tukar Size & Warna, Repeat, GoSend. Jangan buat varian nama.',
+  'Label yang sudah tidak berlaku dilepas, mis. Menunggu Pembayaran diganti Closing.',
+  'Satu chat boleh punya lebih dari satu label: Closing + Repeat, Closing + GoSend, atau ketiganya.',
   'Label menempel di chat, bukan di nama kontak atau di grup.',
-  'Akhir shift: cek chat tanpa label dan chat yang labelnya tidak berubah lebih dari 3 hari.',
+  'Akhir shift: tidak boleh ada chat tanpa label.',
 ];
 
 export const WHATSAPP_STEPS: string[] = [
   'Buka WhatsApp Business → Setelan → Label → Tambah label.',
-  'Buat 5 label dengan nama persis seperti daftar di halaman ini, di setiap HP admin.',
+  'Buat 6 label dengan nama persis seperti daftar di halaman ini, di setiap HP admin.',
   'Pasang label dari daftar chat: tekan lama chat atau buka menu chat → Label.',
 ];
 
 export const PLACEMENT = [
   {
     title: 'SOP — aturan dan langkahnya',
-    detail: 'Definisi tiap tahap, kriteria pindah label, dan urutan tindak lanjut.',
+    detail: 'Kapan tiap label dipasang dan dilepas.',
     href: '/sop',
   },
   {

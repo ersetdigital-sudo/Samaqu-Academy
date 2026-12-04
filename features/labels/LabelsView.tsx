@@ -16,8 +16,8 @@ export function LabelsView() {
       <PageHeader
         eyebrow="Learning & Service"
         title="Label Chat Customer"
-        subtitle="Satu label per chat customer, diganti setiap ada progres. Posisi semua customer langsung terlihat dari daftar label tanpa membuka chat satu per satu."
-        actions={<span className="tag gr">{LABEL_STAGES.length} tahap wajib</span>}
+        subtitle="Label chat diganti setiap ada progres. Posisi semua customer langsung terlihat dari daftar label tanpa membuka chat satu per satu."
+        actions={<span className="tag gr">{LABEL_STAGES.length} label wajib</span>}
       />
 
       <div className="card" style={{ padding: '22px 18px' }}>
@@ -25,7 +25,7 @@ export function LabelsView() {
           <h3>Alur label</h3>
           <span className="xs muted">Klik label untuk melihat kriteria dan tindakannya</span>
         </div>
-        <div className="journey j5">
+        <div className="journey j6">
           {LABEL_STAGES.map((stage, stageIndex) => (
             <button
               key={stage.id}
@@ -77,28 +77,6 @@ export function LabelsView() {
                 </ol>
               </div>
             </div>
-
-            {active.followUps?.length ? (
-              <div className="note gn mt2">
-                <Icon name="heart-handshake" />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <b>Tiga tindak lanjut wajib di tahap Selesai</b>
-                  <ul className="dots mt1" style={{ marginBottom: 0 }}>
-                    {active.followUps.map((item) => (
-                      <li key={item.title}>
-                        <Icon name="arrow-right" style={{ color: 'var(--g)' }} />
-                        <span>
-                          <b>{item.title}</b>
-                          <span className="sm muted" style={{ display: 'block' }}>
-                            {item.detail}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            ) : null}
 
             <div className="card soft mt2">
               <div className="kh">
