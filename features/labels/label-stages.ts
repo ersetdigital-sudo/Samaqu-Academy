@@ -29,8 +29,8 @@ export const LABEL_STAGES: LabelStage[] = [
     ],
   },
   {
-    id: 'menunggu-pembayaran',
-    name: 'Menunggu Pembayaran',
+    id: 'menunggu-transfer',
+    name: 'Menunggu Transfer',
     step: 'Alamat lengkap, belum transfer',
     definition: 'Customer sudah kirim alamat lengkap, tapi belum transfer.',
     criteria: [
@@ -38,10 +38,10 @@ export const LABEL_STAGES: LabelStage[] = [
       'Belum transfer',
     ],
     actions: [
-      'Ganti label jadi Menunggu Pembayaran',
+      'Ganti label jadi Menunggu Transfer',
     ],
     mistakes: [
-      'Label masih Menunggu Pembayaran padahal customer sudah transfer',
+      'Label masih Menunggu Transfer padahal customer sudah transfer',
     ],
   },
   {
@@ -112,8 +112,8 @@ export const LABEL_STAGES: LabelStage[] = [
 
 export const LABEL_RULES: string[] = [
   'Ganti label sebelum pindah ke chat lain.',
-  'Nama label baku: Leads Baru, Menunggu Pembayaran, Closing, Tuker Size & Warna, Repeat, GoSend. Jangan buat varian nama.',
-  'Label yang sudah tidak berlaku dilepas, mis. Menunggu Pembayaran diganti Closing.',
+  'Nama label baku: Leads Baru, Menunggu Transfer, Closing, Tuker Size & Warna, Repeat, GoSend. Jangan buat varian nama.',
+  'Label yang sudah tidak berlaku dilepas, mis. Menunggu Transfer diganti Closing.',
   'Satu chat boleh punya lebih dari satu label: Closing + Repeat, Closing + GoSend, atau ketiganya.',
   'Label menempel di chat, bukan di nama kontak atau di grup.',
   'Akhir shift: tidak boleh ada chat tanpa label.',
