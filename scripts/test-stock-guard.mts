@@ -19,3 +19,6 @@ assert.equal(findStockShortages([{ product_id: 'tidak-ada', size: 'M' }], varian
 assert.equal(findStockShortages([{ ...bw, size: 'XXXL' }], variants).length, 0);
 assert.equal(findStockShortages([{ ...bw, size: 'M' }], []).length, 0);
 console.log('stock-guard OK');
+assert.match(stockShortageText(kasus, { sudahTransfer: true }), /SUDAH transfer.*teruskan_admin/);
+assert.doesNotMatch(stockShortageText(kasus), /SUDAH transfer/);
+console.log('stock-guard transfer OK');

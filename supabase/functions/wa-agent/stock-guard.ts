@@ -41,11 +41,15 @@ export function findStockShortages(items: any[], variantItems: any[]): StockShor
   return out;
 }
 
-export function stockShortageText(shortages: StockShortage[]): string {
+export function stockShortageText(shortages: StockShortage[], opts: { sudahTransfer?: boolean } = {}): string {
   const lines = shortages.map((s) =>
     s.stock <= 0
       ? `- ${s.name} size ${s.size}: HABIS.${s.ready.length ? ` Size yang ready: ${s.ready.join(', ')}.` : ' Tidak ada size ready.'}`
       : `- ${s.name} size ${s.size}: sisa ${s.stock}, diminta ${s.wanted}.`,
   );
-  return `Stok tidak cukup:\n${lines.join('\n')}\nRekap/closing BELUM dibuat. Beri tahu customer apa adanya dan tawarkan size lain yang ready atau produk pengganti. Jangan menurut kalau customer memaksa size yang habis. Panggil cari_produk kalau perlu memastikan.`;
+  return `Stok tidak cukup:\n${lines.join('\n')}\nRekap/closing BELUM dibuat. Beri tahu customer apa adanya dan tawarkan size lain yang ready atau produk pengganti. Jangan menurut kalau customer memaksa size yang habis. Panggil cari_produk kalau perlu memastikan.${
+    opts.sudahTransfer
+      ? ' Customer SUDAH transfer: minta maaf singkat, tawarkan size lain atau pengembalian dana, lalu panggil teruskan_admin berisi barang, size diminta, stok, dan nominal transfer.'
+      : ''
+  }`;
 }

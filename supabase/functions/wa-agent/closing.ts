@@ -202,7 +202,7 @@ export async function runClosing(
   try {
     const variantsJson = await deps.opsFetch('/api/ops/product-variants');
     const shortages = findStockShortages(items, variantsJson?.items || []);
-    if (shortages.length) return { isError: true, text: stockShortageText(shortages) };
+    if (shortages.length) return { isError: true, text: stockShortageText(shortages, { sudahTransfer: true }) };
   } catch {
     // data stok tidak terbaca: jangan menghalangi closing
   }
