@@ -14,6 +14,7 @@ import {
 } from '../_shared/wa/tools-core.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
+import { buildWaitlistEntry, saveWaitlist } from './restock.ts';
 import { resolveProofInboxId, type ProofIndex } from './history.ts';
 import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
@@ -518,6 +519,28 @@ export const WA_TOOLS: MimoToolDefinition[] = [
           alasan: { type: 'string', description: 'Alasan, mis. "digabung"' },
         },
         required: ['inbox_id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'daftar_tunggu',
+      description:
+        'Catat customer yang minta DIKABARI saat barang ready lagi (stok size itu habis). Nama opsional. ' +
+        'Panggil setelah barang, warna, dan size jelas; product_id dari cari_produk.',
+      parameters: {
+        type: 'object',
+        properties: {
+          nomor: { type: 'string', description: 'Nomor customer (kosong = pengirim pesan ini)' },
+          nama: { type: 'string', description: 'Nama customer kalau ia sebut; boleh kosong' },
+          product_id: { type: 'string', description: 'id persis dari cari_produk' },
+          produk: { type: 'string', description: 'Nama produk, mis. "Thobe Jiharkah"' },
+          warna: { type: 'string' },
+          size: { type: 'string', description: 'XS, S, M, L, XL, atau XXL' },
+          inbox_id: { type: 'string' },
+        },
+        required: ['product_id', 'size'],
       },
     },
   },
@@ -1502,6 +1525,15 @@ export async function executeTool(
         });
         ctx.handled.add(inboxId);
         return { text: 'Pesan ditandai dilewati.' };
+      }
+
+      case 'daftar_tunggu': {
+        const sender = ctx.senders.get(String(args.inbox_id || '')) || [...ctx.senders.values()][0] || '';
+        const entry = buildWaitlistEntry(args, sender);
+        if (typeof entry === 'string') return { isError: true, text: entry };
+        if (ctx.dry) return { text: `DRY: daftar tunggu ${entry.nomor} · ${entry.produk} ${entry.warna || ''} ${entry.size} tidak disimpan.` };
+        if (!ctx.service) return { isError: true, text: 'Database Academy tidak tersedia.' };
+        return await saveWaitlist(ctx.service, entry);
       }
 
       case 'teruskan_admin': {

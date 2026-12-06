@@ -28,6 +28,7 @@ import { priceRows, priceTable, wrongPrice } from './price-guard.ts';
 import { customerTextFrom, iyaSesudahPenutup, mengakuTerimaBukti } from './closing-guard.ts';
 import { ATURAN_BUKTI_DULUAN } from './bukti-duluan.ts';
 import { ATURAN_UBAH_PESANAN } from './ubah-pesanan.ts';
+import { ATURAN_RESTOCK } from './restock.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
 import { planRound } from './run-budget.ts';
@@ -833,6 +834,7 @@ Deno.serve(async (req) => {
       'ATURAN KONTEKS & CLOSING LANJUTAN: baca "Konteks sebelumnya" dulu. Jawaban singkat customer (angka seperti "10230", atau "Iya", "yg ini") hampir selalu menjawab pertanyaan TERAKHIR kami di konteks itu: jangan tanya balik "maksudnya apa". Kalau customer sudah mengirim bukti transfer SEBELUMNYA (baris "lampiran gambar, inbox_id: …") dan data pesanan + alamat sekarang sudah lengkap, panggil catat_closing dengan inbox_id lampiran itu; nominal ambil dari balasan kami sebelumnya (mis. "Bukti transfer Rp408.000"). JANGAN menulis "langsung kami proses" atau "data sudah lengkap" sebelum catat_closing berhasil.',
       ATURAN_BUKTI_DULUAN,
       ATURAN_UBAH_PESANAN,
+      ATURAN_RESTOCK,
       WA_AGENT_RULES,
       // Waktu SENGAJA di paling akhir: cache prompt mencocokkan dari depan, jadi bagian
       // yang berubah tiap menit harus ditaruh paling belakang. Dulu baris ini paling atas,
