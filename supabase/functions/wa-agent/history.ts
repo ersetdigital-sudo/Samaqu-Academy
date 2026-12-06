@@ -32,6 +32,7 @@ export interface HistoryRow {
   reply_text?: string | null;
   media_key?: string | null;
   media_url?: string | null;
+  created_at?: string | null;
 }
 
 /** Pesan ini membawa gambar/lampiran (foto bukti transfer, screenshot, dan sebagainya). */
@@ -67,6 +68,15 @@ export interface ProofIndex {
   bySender: Map<string, string>;
 }
 
+/** Foto lebih tua dari ini tidak dianggap bukti transfer baru (jangkar riwayat bisa membawa foto berhari-hari lalu). */
+export const PROOF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Foto basi = punya created_at dan lebih tua dari batas. Tanpa created_at = dianggap baru (fail-open). */
+export function isStaleProof(row: { created_at?: unknown } | null | undefined, nowMs = Date.now()): boolean {
+  const t = Date.parse(String(row?.created_at ?? ''));
+  return Number.isFinite(t) && nowMs - t > PROOF_MAX_AGE_MS;
+}
+
 /**
  * Kumpulkan pesan bergambar dari batch run ini. Riwayat dari API berurutan lama→baru, dan pesan
  * sekarang adalah yang terbaru, jadi gambar paling akhir menimpa yang lebih lama.
@@ -82,7 +92,7 @@ export function collectProofs(items: Array<{ id?: unknown; sender?: unknown; riw
     ];
     for (const row of rows) {
       const id = String(row?.id ?? '').trim();
-      if (!id || !hasMedia(row as HistoryRow)) continue;
+      if (!id || !hasMedia(row as HistoryRow) || isStaleProof(row)) continue;
       mediaIds.add(id);
       if (key) bySender.set(key, id);
     }

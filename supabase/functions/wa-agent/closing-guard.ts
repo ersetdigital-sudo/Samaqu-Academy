@@ -162,3 +162,33 @@ export function ungroundedMessage(problems: string[]): string {
     'Setelah customer menjawab, panggil catat_closing lagi, dan baru setelah berhasil balas bahwa bukti sudah diterima.'
   );
 }
+
+/**
+ * Pesanan yang sama persis (nomor + total) dalam 14 hari = hampir pasti proses TUKAR/RETUR atau closing
+ * yang sudah diinput, bukan order baru (kejadian 6 Des 2026: customer membalas pesan admin tentang tukar,
+ * bot menganggapnya order baru dan membuat draft ganda Rp414.000). Fungsi murni supaya bisa diuji.
+ */
+export const DUP_ORDER_DAYS = 14;
+const COUNTED = new Set(['diproses', 'dikirim', 'selesai']);
+
+export function findRecentSameOrder(orders: any[], normPhone: (v: unknown) => string, nomor: string, nominal: number, nowMs = Date.now()): any | null {
+  const phone = normPhone(nomor);
+  if (!phone || !(nominal > 0)) return null;
+  for (const o of orders || []) {
+    if (normPhone(o?.customer_whatsapp) !== phone) continue;
+    if (!COUNTED.has(String(o?.status || ''))) continue;
+    if (Math.round(Number(o?.total) || 0) !== Math.round(nominal)) continue;
+    const t = Date.parse(String(o?.created_at ?? ''));
+    if (Number.isFinite(t) && nowMs - t <= DUP_ORDER_DAYS * 24 * 60 * 60 * 1000) return o;
+  }
+  return null;
+}
+
+export function sameOrderMessage(order: any): string {
+  return (
+    `Closing DITAHAN: nomor ini sudah punya pesanan ${order?.order_number || ''} dengan total yang sama persis dalam ${DUP_ORDER_DAYS} hari terakhir. ` +
+    'Kemungkinan besar ini proses tukar/retur atau balasan atas pesan admin, BUKAN order baru. ' +
+    'Jangan catat closing, jangan buat rekap baru, dan jangan menulis "bukti sudah diterima". ' +
+    'Panggil teruskan_admin berisi ringkasan chat + nomor pesanan itu, lalu balas customer singkat bahwa admin yang melanjutkan.'
+  );
+}

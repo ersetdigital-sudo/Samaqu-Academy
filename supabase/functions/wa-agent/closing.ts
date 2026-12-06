@@ -7,7 +7,7 @@ import {
   POTONG_PANJANG_LABEL,
 } from '../_shared/wa/closing-core.mjs';
 import { coverForCategory } from './cover-stock.ts';
-import { findUngroundedClosingData, ungroundedMessage } from './closing-guard.ts';
+import { findRecentSameOrder, findUngroundedClosingData, sameOrderMessage, ungroundedMessage } from './closing-guard.ts';
 
 /**
  * Satu langkah closing: catat closing → simpan draft Perlu Review → kabari admin.
@@ -216,6 +216,14 @@ export async function runClosing(
   const inboxId = String(args.inbox_id || '').trim();
   if (!nomor || nominal <= 0 || !inboxId) {
     return { isError: true, text: 'nomor, nominal (>0), dan inbox_id wajib diisi.' };
+  }
+  // Pesanan sama persis (nomor + total) dalam 14 hari = tukar/retur, bukan order baru. Gagal baca = lewati (fail-open).
+  try {
+    const json = await deps.opsFetch(`/api/ops/orders?search=${encodeURIComponent(nomor)}&limit=50`);
+    const sama = findRecentSameOrder(json?.orders || [], (v) => normalizePhone(v), nomor, nominal);
+    if (sama) return { isError: true, text: sameOrderMessage(sama) };
+  } catch {
+    // riwayat pesanan tidak terbaca: jangan menghalangi closing
   }
   if (!ctx.service) return { isError: true, text: 'Database Academy tidak tersedia.' };
   if (!deps.adminWa) return { isError: true, text: 'Nomor admin belum diisi.' };
