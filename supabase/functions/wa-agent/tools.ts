@@ -495,6 +495,13 @@ export const WA_TOOLS: MimoToolDefinition[] = [
           nomor: { type: 'string', description: 'Nomor tujuan (harus sama dengan pengirim inbox_id)' },
           pesan: { type: 'string', description: 'Isi pesan / caption' },
           inbox_id: { type: 'string', description: 'id pesan dari daftar pesan masuk' },
+          kutip: {
+            type: 'boolean',
+            description:
+              'true = balasan tampil sebagai kutipan (reply) pesan customer pada inbox_id, seperti manusia yang menekan reply. ' +
+              'Pakai HANYA kalau perlu menegaskan pesan mana yang dijawab: customer mengirim beberapa pesan beruntun dan kamu menjawab satu pertanyaan tertentu, ' +
+              'atau jawabanmu untuk pesan yang sudah lama. Balasan biasa yang jelas nyambung: jangan dikutip (default false). Wajib ada inbox_id.',
+          },
           url: {
             type: 'string',
             description:
@@ -1425,6 +1432,8 @@ export async function executeTool(
         const pesan = dropRepeatGreeting(cleanOutgoing(String(args.pesan || '').trim()), ctx.recent?.get(nomor));
         const inboxId = args.inbox_id ? String(args.inbox_id) : '';
         const mediaUrl = String(args.url || '').trim();
+        // Kutipan hanya bermakna kalau ada pesan yang dikutip (inbox_id); tanpa itu diabaikan.
+        const kutip = args.kutip === true && Boolean(inboxId);
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
         if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
         const hargaSalah = wrongPrice(pesan, ctx.chatLines || [], ctx.priceRows || []);
@@ -1474,6 +1483,7 @@ export async function executeTool(
             pesan,
             ...(inboxId ? { inbox_id: inboxId } : {}),
             ...(mediaUrl ? { url: mediaUrl } : {}),
+            ...(kutip ? { kutip: true } : {}),
           });
           return { text: `DRY: balasan untuk ${nomor} tidak dikirim (${pesan.length} karakter).` };
         }
@@ -1500,6 +1510,7 @@ export async function executeTool(
             message: pesan,
             inbox_id: inboxId || undefined,
             ...(mediaUrl ? { url: mediaUrl } : {}),
+            ...(kutip ? { quote: true } : {}),
           }),
         });
         if (inboxId) ctx.handled.add(inboxId);
