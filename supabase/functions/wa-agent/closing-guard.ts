@@ -98,7 +98,10 @@ export function denganDataLama(
 ): string {
   const rapat = (v: unknown) => normalisasi(v).replace(/[^a-z0-9]/g, '');
   const jalanLama = rapat(lama?.shipping_address);
-  if (!String(customerText || '').trim() || jalanLama.length < 10 || !rapat(alamat).includes(jalanLama)) return customerText;
+  const dipakai = rapat(alamat);
+  // Dua arah: alamat yang dipakai bot bisa lebih pendek (tanpa ", Kota Bekasi") atau lebih panjang dari yang tersimpan.
+  const cocok = dipakai.includes(jalanLama) || (dipakai.length >= 15 && jalanLama.includes(dipakai));
+  if (!String(customerText || '').trim() || jalanLama.length < 10 || !cocok) return customerText;
   const kodePos = String(lama?.shipping_postal_code || '').trim() || String(lama?.shipping_address || '').match(/(?<!\d)\d{5}(?!\d)/)?.[0] || '';
   return `${customerText}\n${String(lama?.customer_name || '')}\n${kodePos}`;
 }

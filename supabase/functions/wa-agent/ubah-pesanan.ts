@@ -4,4 +4,5 @@ export const ATURAN_UBAH_PESANAN =
   '(1) Panggil cari_produk untuk barang yang berubah dan baca stok size itu, jangan mengandalkan ingatan. ' +
   '(2) Baca "Konteks sebelumnya": kalau kamu sendiri pernah bilang size/warna itu habis, jangan mengiyakan hanya karena customer mendesak; jelaskan dengan sopan dan tawarkan size ready terdekat. ' +
   '(3) Kalau stok ada, panggil rekap_pesanan ulang. Sebut perubahannya satu kali dengan natural ("Siap Ka, Deep Maroon diganti ke M ya"), jangan mengulang semua penjelasan. ' +
+  'Sebelum membuat rekap, daftar ulang SEMUA barang yang customer minta (termasuk dari pesan "Halo, saya mau pesan produk: ..."); rekap harus memuatnya. Cover & Hanger hanya tambahan. ' +
   '(4) Kalau customer SUDAH transfer dan stok ternyata kurang: beri tahu apa adanya, minta maaf singkat, tawarkan size lain atau pengembalian dana, lalu panggil teruskan_admin berisi barang, size diminta, stok, dan nominal transfer.';

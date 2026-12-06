@@ -20,6 +20,7 @@ import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
+import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
 import { dropRepeatGreeting, isRepeatPhoto, type SenderRecent } from './reply-guards.ts';
 import { wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
@@ -548,6 +549,8 @@ export interface ToolContext {
   dry: boolean;
   /** Pesanan website belum lunas milik pengirim yang mengirim gambar; lihat website-order.ts. */
   websiteOrder?: any;
+  /** Peringatan rekap kurang yang sudah diberikan di run ini (sekali per hal). */
+  rekapWarned?: Set<string>;
   /** nomor (normPhone) → pesan masuk run ini + balasan 24 jam terakhir; lihat reply-guards.ts. */
   recent?: Map<string, SenderRecent>;
   /** inbox_id → nomor pengirim, dari pesan yang diklaim run ini. */
@@ -814,6 +817,18 @@ export async function executeTool(
           variantsJson?.items || [],
         );
         if (shortages.length) return { isError: true, text: stockShortageText(shortages) };
+
+        // Barang yang customer minta harus ada di rekap. Ditolak SEKALI per hal supaya perubahan yang disengaja tetap bisa lanjut.
+        ctx.rekapWarned ??= new Set<string>();
+        const diminta = permintaanTerakhir(ctx.chatLines || []);
+        if (diminta && !rekapMemuat(diminta, items, products) && !ctx.rekapWarned.has(`rekap|${labelPermintaan(diminta)}`)) {
+          ctx.rekapWarned.add(`rekap|${labelPermintaan(diminta)}`);
+          return { isError: true, text: pesanRekapKurang(diminta) };
+        }
+        if (hanyaCover(items) && !ctx.rekapWarned.has('cover-saja')) {
+          ctx.rekapWarned.add('cover-saja');
+          return { isError: true, text: pesanHanyaCover };
+        }
 
         const lines: RekapLine[] = [];
         const covers = new Set<string>();
@@ -1391,6 +1406,17 @@ export async function executeTool(
         if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
         const hargaSalah = wrongPrice(pesan, ctx.chatLines || [], ctx.priceRows || []);
         if (hargaSalah) return { isError: true, text: hargaSalah };
+        // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.
+        if (pesanMenyuruhBayar(pesan)) {
+          const diminta = permintaanTerakhir(ctx.chatLines || []);
+          const rekapTeks = rekapTerakhirDiChat(ctx.chatLines || []);
+          ctx.rekapWarned ??= new Set<string>();
+          const kunci = diminta ? `bayar|${labelPermintaan(diminta)}` : '';
+          if (diminta && rekapTeks && !rekapMemuatTeks(diminta, rekapTeks) && !ctx.rekapWarned.has(kunci)) {
+            ctx.rekapWarned.add(kunci);
+            return { isError: true, text: pesanRekapKurang(diminta) };
+          }
+        }
 
         // Pengaman: foto katalog harus berpasangan dengan keterangan produk yang sama. Hanya menolak kalau jelas
         // salah (mis. foto Kandora Navy dengan keterangan "Kandora Broken White"); selebihnya lolos. Lihat media-pairing.ts.
