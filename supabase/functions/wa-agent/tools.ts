@@ -19,6 +19,7 @@ import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
+import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { dropRepeatGreeting, isRepeatPhoto, type SenderRecent } from './reply-guards.ts';
 import { wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
@@ -803,6 +804,16 @@ export async function executeTool(
         const variants = new Map<string, any>(
           (variantsJson?.items || []).map((v: any) => [String(v.product_id), v]),
         );
+
+        // Stok dicek di kode (bukan ingatan model): size habis ditolak sebelum rekap dibuat.
+        const shortages = findStockShortages(
+          items.map((item: any) => ({
+            ...item,
+            product_name: item?.product_name || [products.get(String(item?.product_id))?.name, products.get(String(item?.product_id))?.series].filter(Boolean).join(' '),
+          })),
+          variantsJson?.items || [],
+        );
+        if (shortages.length) return { isError: true, text: stockShortageText(shortages) };
 
         const lines: RekapLine[] = [];
         const covers = new Set<string>();

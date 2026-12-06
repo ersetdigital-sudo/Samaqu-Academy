@@ -1,0 +1,51 @@
+/**
+ * Pemeriksa stok sebelum rekap dan closing. Sebelumnya cek stok hanya mengandalkan model memanggil cari_produk, jadi
+ * customer yang mendesak ("keduanya M semua") bisa lolos padahal size itu 0 (kejadian 6 Des 2026).
+ * Fail-open: produk/warna/size yang tidak bisa dicocokkan dilewati; yang ditolak hanya stok yang JELAS kurang.
+ * Fungsi murni supaya bisa diuji.
+ */
+export type StockShortage = { name: string; size: string; wanted: number; stock: number; ready: string[] };
+
+const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
+const normSize = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/^2XL$/, 'XXL');
+const ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+
+export function findStockShortages(items: any[], variantItems: any[]): StockShortage[] {
+  const want = new Map<string, { item: any; size: string; color: string; qty: number }>();
+  for (const item of items || []) {
+    const productId = norm(item?.product_id);
+    const size = normSize(item?.size);
+    if (!productId || !size) continue;
+    const color = norm(item?.color) || 'default';
+    const key = `${productId}|${color}|${size}`;
+    const qty = Math.max(1, Number(item?.quantity) || 1);
+    const prev = want.get(key);
+    want.set(key, { item, size, color, qty: (prev?.qty || 0) + qty });
+  }
+
+  const out: StockShortage[] = [];
+  for (const { item, size, color, qty } of want.values()) {
+    const rows = (variantItems || []).filter((v) => norm(v?.product_id) === norm(item.product_id));
+    if (!rows.length) continue;
+    const row = rows.find((v) => norm(v?.color) === color) || (rows.length === 1 ? rows[0] : null);
+    const map = row?.stock_efektif;
+    if (!row || !map || typeof map !== 'object' || !(size in map)) continue;
+    const stock = Number(map[size]);
+    if (!Number.isFinite(stock) || stock >= qty) continue;
+    const ready = Object.entries(map)
+      .filter(([, n]) => Number(n) > 0)
+      .map(([s]) => s)
+      .sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+    out.push({ name: String(item.product_name || item.product_id), size, wanted: qty, stock, ready });
+  }
+  return out;
+}
+
+export function stockShortageText(shortages: StockShortage[]): string {
+  const lines = shortages.map((s) =>
+    s.stock <= 0
+      ? `- ${s.name} size ${s.size}: HABIS.${s.ready.length ? ` Size yang ready: ${s.ready.join(', ')}.` : ' Tidak ada size ready.'}`
+      : `- ${s.name} size ${s.size}: sisa ${s.stock}, diminta ${s.wanted}.`,
+  );
+  return `Stok tidak cukup:\n${lines.join('\n')}\nRekap/closing BELUM dibuat. Beri tahu customer apa adanya dan tawarkan size lain yang ready atau produk pengganti. Jangan menurut kalau customer memaksa size yang habis. Panggil cari_produk kalau perlu memastikan.`;
+}

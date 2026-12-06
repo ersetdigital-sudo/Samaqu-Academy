@@ -1,3 +1,4 @@
+import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import {
   buildClosingAddress,
   buildClosingAdminMessage,
@@ -196,6 +197,14 @@ export async function runClosing(
       isError: true,
       text: `product_id tidak ada di katalog: ${unknownIds.join(', ')}. Closing BELUM dicatat. Panggil cari_produk, ambil id persis dari hasilnya (bagian "id:..."), lalu panggil catat_closing lagi.`,
     };
+  }
+  // Stok dicek ulang di kode sebelum closing dicatat. Gagal ambil data stok = lewati (fail-open).
+  try {
+    const variantsJson = await deps.opsFetch('/api/ops/product-variants');
+    const shortages = findStockShortages(items, variantsJson?.items || []);
+    if (shortages.length) return { isError: true, text: stockShortageText(shortages) };
+  } catch {
+    // data stok tidak terbaca: jangan menghalangi closing
   }
   // Kode pos dan nama harus tulisan customer, bukan tebakan model (lihat closing-guard.ts).
   // Screenshot alamat (gambar selain bukti) tidak terbaca sebagai teks: kalau ada, nama/kode pos dari gambar itu lolos (1 Des 2026).
