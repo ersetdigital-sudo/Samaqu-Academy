@@ -22,7 +22,16 @@ import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
-import { dropRepeatGreeting, isRepeatPhoto, type SenderRecent } from './reply-guards.ts';
+import {
+  dropRepeatGreeting,
+  isRepeatPhoto,
+  MAKS_PESAN_PER_RUN,
+  PESAN_BATAS_PER_RUN,
+  PESAN_INBOX_SUDAH_DIBALAS,
+  PESAN_SUDAH_SAMA,
+  squashText,
+  type SenderRecent,
+} from './reply-guards.ts';
 import { wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
@@ -494,7 +503,12 @@ export const WA_TOOLS: MimoToolDefinition[] = [
         properties: {
           nomor: { type: 'string', description: 'Nomor tujuan (harus sama dengan pengirim inbox_id)' },
           pesan: { type: 'string', description: 'Isi pesan / caption' },
-          inbox_id: { type: 'string', description: 'id pesan dari daftar pesan masuk' },
+          inbox_id: {
+            type: 'string',
+            description:
+              'id pesan dari daftar pesan masuk. Kalau mengirim beberapa bubble (foto lalu teks penutup), cantumkan inbox_id HANYA di pesan TERAKHIR (teks penutup); ' +
+              'bubble foto sebelumnya tanpa inbox_id. Satu inbox_id hanya bisa dipakai sekali.',
+          },
           kutip: {
             type: 'boolean',
             description:
@@ -1473,7 +1487,16 @@ export async function executeTool(
           if (normPhone(sender) !== nomor) {
             return { isError: true, text: 'Nomor tujuan beda dengan pengirim pesan. Ditolak.' };
           }
-          if (ctx.handled.has(inboxId)) return { text: `DRY: inbox ${inboxId} sudah ditangani.` };
+          // Dulu dibalas teks biasa berawalan "DRY:" (bukan error), sehingga model tidak sadar foto/teks penutup berikutnya
+          // tidak terkirim lalu mengaku sudah mengirimnya (kasus Kandora vs Thobe, run 33185). Sekarang error yang jelas.
+          if (ctx.handled.has(inboxId)) return { isError: true, text: PESAN_INBOX_SUDAH_DIBALAS };
+        }
+
+        // Bubble tambahan (foto, teks penutup) per percakapan dibatasi dan tidak boleh sama persis, supaya tidak berulang.
+        const terkirim = ctx.outbox.filter((m: any) => normPhone(m.nomor) === nomor);
+        if (terkirim.length >= MAKS_PESAN_PER_RUN) return { isError: true, text: PESAN_BATAS_PER_RUN };
+        if (!mediaUrl && terkirim.some((m: any) => squashText(m.pesan) === squashText(pesan))) {
+          return { isError: true, text: PESAN_SUDAH_SAMA };
         }
 
         if (ctx.dry) {

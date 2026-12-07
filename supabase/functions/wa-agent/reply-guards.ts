@@ -14,6 +14,22 @@ export function dropRepeatGreeting(pesan: string, recent: SenderRecent | undefin
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
+/** Batas bubble per percakapan per run: 3 foto + 1 teks penutup (WA_AGENT_RULES butir 2). */
+export const MAKS_PESAN_PER_RUN = 4;
+
+export const squashText = (s: unknown): string => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+export const PESAN_INBOX_SUDAH_DIBALAS =
+  'Balasan untuk inbox_id ini SUDAH terkirim di run ini. Kalau masih ada foto atau teks penutup yang perlu dikirim, ' +
+  'panggil kirim_wa lagi TANPA inbox_id (cukup nomor + pesan, plus url untuk foto). Kalau tidak ada lagi yang perlu dikirim, berhenti ' +
+  'dan jangan menulis bahwa kamu sudah mengirim sesuatu yang tidak terkirim.';
+
+export const PESAN_BATAS_PER_RUN =
+  `Sudah ${MAKS_PESAN_PER_RUN} pesan terkirim ke nomor ini di run ini (batas: 3 foto + 1 teks penutup). Jangan kirim lagi.`;
+
+export const PESAN_SUDAH_SAMA =
+  'Pesan dengan isi yang sama sudah terkirim ke nomor ini di run ini. Jangan kirim ulang; kalau perlu tambahan, tulis isi yang berbeda.';
+
 /** `justSent` = URL yang sudah dikirim ke nomor ini di run yang sama. */
 export function isRepeatPhoto(url: string, recent: SenderRecent | undefined, justSent: string[] = []): boolean {
   if (!url || (recent && MINTA_ULANG.test(recent.incoming))) return false;
