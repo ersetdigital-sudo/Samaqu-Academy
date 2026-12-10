@@ -8,7 +8,8 @@ export const ATURAN_RESTOCK =
   'ATURAN KABARI SAAT READY: kalau customer minta dikabari saat barang ready lagi (mis. "kabari ya kalau udah ready", "nanti kabarin"), ' +
   'panggil daftar_tunggu dengan product_id dari cari_produk, warna, dan size yang ia tunggu. Kalau barang atau size-nya belum jelas, tanya dulu. ' +
   'Boleh tanya nama sekali saja, natural: "Boleh tau nama Kakak siapa, biar nanti saya sapa dengan benar?". Nama opsional: kalau customer tidak mau memberi, tetap catat tanpa nama dan jangan menanyakan lagi. ' +
-  'Setelah tercatat, balas singkat bahwa kamu akan mengabari lewat chat ini begitu stoknya masuk. Jangan menjanjikan tanggal ready, dan jangan mencatat kalau stok size itu sebenarnya masih ada.';
+  'Setelah tercatat, balas singkat bahwa kamu akan mengabari lewat chat ini begitu stoknya masuk. Jangan menjanjikan tanggal ready, dan jangan mencatat kalau stok size itu sebenarnya masih ada. ' +
+  'Warna harus salah satu warna yang tercantum di bawah id itu pada hasil cari_produk; kalau varian yang diminta customer tidak ada di katalog, jangan didaftarkan, jelaskan dengan jujur dan gunakan teruskan_admin.';
 
 export type WaitlistEntry = {
   nomor: string;
@@ -44,6 +45,58 @@ export function buildWaitlistEntry(args: any, senderNomor: string): WaitlistEntr
     sumber: 'bot',
     inbox_id: String(args?.inbox_id || '').trim() || null,
   };
+}
+
+const norm = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const COBA_LAGI = 'Jangan catat dulu: panggil cari_produk lagi dan pakai id yang warnanya cocok. Kalau warna itu memang tidak ada di katalog, jangan didaftarkan; jelaskan ke customer dan gunakan teruskan_admin.';
+
+/**
+ * Cocokkan product_id + warna dengan katalog (baris /api/ops/product-variants?for=sale).
+ * null = boleh disimpan; string = alasan tolak untuk model. Sengaja longgar: yang ditolak hanya yang jelas salah
+ * (kejadian 10 Des 2026: koko-sand-beige tercatat dengan warna Putih).
+ */
+export function cekProdukWarna(entry: Pick<WaitlistEntry, 'product_id' | 'warna'>, variants: any[]): string | null {
+  const id = norm(entry.product_id);
+  const rows = variants.filter((v) => norm(v?.product_id) === id);
+  if (!rows.length) {
+    if (/^kabak[-_ ]?\d{1,2}$/.test(id)) return null; // alias kabak-NN dipetakan server website
+    return `product_id "${entry.product_id}" tidak ada di katalog. Panggil cari_produk lagi dan salin id persis (bagian "id:...").`;
+  }
+  const warna = norm(entry.warna);
+  if (!warna) return null;
+  const nama = norm(rows[0]?.product_name);
+  const colors = [...new Set(rows.map((v) => norm(v?.color)).filter((c) => c && c !== 'default'))];
+  if (colors.length) {
+    if (colors.some((c) => c.includes(warna) || warna.includes(c))) return null;
+    return `Warna "${entry.warna}" tidak ada di ${rows[0]?.product_name || entry.product_id} (id ${entry.product_id}; warnanya: ${colors.join(', ')}). ${COBA_LAGI}`;
+  }
+  // Varian "default": warna hanya ada di nama produk. Tolak hanya kalau warna itu jelas milik produk LAIN.
+  if (nama.includes(warna) || (nama && warna.includes(nama)) || id.includes(warna.replace(/ /g, '-'))) return null;
+  const milikLain = variants.some((v) => norm(v?.product_id) !== id && norm(v?.product_name).includes(warna));
+  if (!milikLain) return null;
+  return `id ${entry.product_id} adalah "${rows[0]?.product_name}", warnanya bukan "${entry.warna}". ${COBA_LAGI}`;
+}
+
+/**
+ * Pemeriksa sebelum simpan. Katalog gagal diambil/kosong = fail-open (tetap simpan seperti dulu; cron website
+ * juga tidak mengabari warna yang tidak ada). Kalau cocok, nama produk diambil dari katalog.
+ */
+export async function cekKatalog(
+  entry: WaitlistEntry,
+  ambilVarian: () => Promise<any>,
+): Promise<{ tolak: string } | { produk: string | null }> {
+  let variants: any[];
+  try {
+    const json = await ambilVarian();
+    variants = Array.isArray(json?.items) ? json.items : [];
+  } catch {
+    return { produk: null };
+  }
+  if (!variants.length) return { produk: null };
+  const tolak = cekProdukWarna(entry, variants);
+  if (tolak) return { tolak };
+  const row = variants.find((v) => norm(v?.product_id) === norm(entry.product_id));
+  return { produk: row?.product_name ? String(row.product_name) : null };
 }
 
 /** Simpan; sudah terdaftar (nomor + barang + size, masih menunggu) = tidak dobel, nama diperbarui kalau baru diisi. */

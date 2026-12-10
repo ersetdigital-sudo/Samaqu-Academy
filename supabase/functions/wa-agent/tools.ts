@@ -14,7 +14,7 @@ import {
 } from '../_shared/wa/tools-core.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
-import { buildWaitlistEntry, saveWaitlist } from './restock.ts';
+import { buildWaitlistEntry, cekKatalog, saveWaitlist } from './restock.ts';
 import { resolveProofInboxId, type ProofIndex } from './history.ts';
 import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
@@ -1565,6 +1565,9 @@ export async function executeTool(
         const sender = ctx.senders.get(String(args.inbox_id || '')) || [...ctx.senders.values()][0] || '';
         const entry = buildWaitlistEntry(args, sender);
         if (typeof entry === 'string') return { isError: true, text: entry };
+        const katalog = await cekKatalog(entry, () => opsFetch('/api/ops/product-variants?for=sale'));
+        if ('tolak' in katalog) return { isError: true, text: katalog.tolak };
+        if (katalog.produk) entry.produk = katalog.produk;
         if (ctx.dry) return { text: `DRY: daftar tunggu ${entry.nomor} · ${entry.produk} ${entry.warna || ''} ${entry.size} tidak disimpan.` };
         if (!ctx.service) return { isError: true, text: 'Database Academy tidak tersedia.' };
         return await saveWaitlist(ctx.service, entry);
