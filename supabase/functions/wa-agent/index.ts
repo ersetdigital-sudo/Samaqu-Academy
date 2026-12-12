@@ -23,6 +23,7 @@ import { normalizePhone } from '../_shared/wa/closing-core.mjs';
 import { pendingWebsiteOrder, websiteOrderNote } from './website-order.ts';
 import { normPhone } from './tools.ts';
 import { adminHoursWindows, isWaOnline, waktuSekarangWib } from '../_shared/wa/schedule.mjs';
+import { readBotSchedule } from './bot-schedule.ts';
 import { collectProofs, historyText } from './history.ts';
 import { priceRows, priceTable, wrongPrice } from './price-guard.ts';
 import { customerTextFrom, iyaSesudahPenutup, mengakuTerimaBukti } from './closing-guard.ts';
@@ -79,10 +80,11 @@ async function samaquPatch(pathname: string, body: unknown): Promise<void> {
  * dengan saat auto-read Fonnte dimatikan di jam kerja admin, tapi auto-read boleh menyala seharian.
  * Satu PATCH massal per rentang (maks. 3 hari ke belakang), jadi tumpukan ratusan pesan tidak memperlambat run.
  * Tidak mengubah jadwal bot (`isWaOnline`). Gagal = diam (pesan tetap seperti semula), tidak pernah menggagalkan run.
+ * `windows` = rentang pesan jam admin dari pengaturan jadwal (`bot-schedule.ts`) atau jadwal lama (`adminHoursWindows`).
  */
-async function skipAdminHoursMessages(): Promise<void> {
+async function skipAdminHoursMessages(windows: Array<{ from: string; to: string }>): Promise<void> {
   const nowIso = new Date().toISOString();
-  for (const win of adminHoursWindows(Date.now(), 3)) {
+  for (const win of windows) {
     await samaquPatch(
       `wa_inbox?status=in.(pending,processing)&is_group=eq.false&created_at=gte.${encodeURIComponent(win.from)}&created_at=lt.${encodeURIComponent(win.to)}`,
       { status: 'skipped', error: 'masuk di jam kerja admin', claimed_at: null, updated_at: nowIso },
@@ -617,8 +619,14 @@ Deno.serve(async (req) => {
     }
 
     const dry = (isDry() || url.searchParams.get('dry') === '1') && !testMode;
-    if (!dry && !testMode && !isWaOnline()) {
-      return json({ ok: true, off: true, message: 'Di luar jam kerja AI (16.30-07.30; Minggu full).' });
+    // Jadwal bot dari pengaturan samaqu (jam admin + mode libur), di ATAS mode bot di atas. Tidak terbaca = null = jadwal lama.
+    const schedule = dry || testMode ? null : await readBotSchedule(opsFetch);
+    if (!dry && !testMode && !(schedule ? schedule.botActive : isWaOnline())) {
+      return json({
+        ok: true,
+        off: true,
+        message: schedule ? `${schedule.label || 'Di luar jam aktif bot'} (jadwal bot).` : 'Di luar jam kerja AI (16.30-07.30; Minggu full).',
+      });
     }
     const ctx: ToolContext = { dry, senders: new Map(), handled: new Set(), outbox: [], service };
     const runIdLocal = await startRun(service, testMode ? 'test' : dry ? 'dry' : 'live');
@@ -662,8 +670,9 @@ Deno.serve(async (req) => {
         { status: 'pending', claimed_at: null, updated_at: new Date().toISOString() },
       );
 
-      // Pesan jam kerja admin (Sen-Sab 07.30-16.40) dilewati sebelum antrean diambil: urusan admin, bukan bot.
-      await skipAdminHoursMessages();
+      // Pesan jam kerja admin dilewati sebelum antrean diambil: urusan admin, bukan bot. Rentangnya dari pengaturan jadwal
+      // (sudah memperhitungkan mode libur); tidak terbaca = jadwal lama (Sen-Sab 07.30-16.40).
+      await skipAdminHoursMessages(schedule ? schedule.adminWindows : adminHoursWindows(Date.now(), 3));
 
       // Jeda singkat; cron tetap menjadi fallback kalau trigger langsung gagal.
       await debounceNewest();
