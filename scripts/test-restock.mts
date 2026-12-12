@@ -60,4 +60,21 @@ const r2 = await coba('koko-navy', 'Navy');
 assert.match(r2.text, /Tercatat/); assert.equal(inserted.length, 1);
 assert.equal(inserted[0].product_id, 'koko-navy'); assert.equal(inserted[0].produk, 'Koko Tahsin Series Navy');
 assert.match(ATURAN_RESTOCK, /teruskan_admin/);
+// 12 sudah terdaftar (12 Des 2026): tidak dobel; nama hanya mengisi baris lama yang kosong, tidak menimpa; warna beda tidak dibilang "sudah ada"
+const dobel = (lama: any) => {
+  const diperbarui: any[] = [];
+  const rantai: any = { eq: () => rantai, limit: async () => ({ data: lama ? [lama] : [] }) };
+  const upd: any = { eq: () => upd };
+  return { diperbarui, from: () => ({ insert: async () => ({ error: { code: '23505' } }), select: () => rantai, update: (v: any) => { diperbarui.push(v); return upd; } }) };
+};
+const baru = { ...(ok as any), nama: 'Budi', warna: 'Superblack' };
+const a = dobel({ id: '1', nama: null, warna: 'Superblack' });
+assert.match((await saveWaitlist(a, baru)).text, /sudah ada/); assert.deepEqual(a.diperbarui, [{ nama: 'Budi' }]);      // nama kosong diisi
+const b = dobel({ id: '1', nama: 'Ani', warna: 'Superblack' });
+assert.match((await saveWaitlist(b, baru)).text, /sudah ada/); assert.equal(b.diperbarui.length, 0);                    // nama lama tidak ditimpa
+const c = dobel({ id: '1', nama: null, warna: 'Navy' });
+const beda = await saveWaitlist(c, baru);
+assert.equal(beda.isError, true); assert.match(beda.text, /teruskan_admin/); assert.equal(c.diperbarui.length, 0);       // warna beda
+const d = dobel({ id: '1', nama: null, warna: 'null' });
+assert.match((await saveWaitlist(d, baru)).text, /sudah ada/);                                                          // warna lama "null" (data admin lama) tidak dianggap beda
 console.log('restock OK');

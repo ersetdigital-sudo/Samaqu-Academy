@@ -99,22 +99,52 @@ export async function cekKatalog(
   return { produk: row?.product_name ? String(row.product_name) : null };
 }
 
-/** Simpan; sudah terdaftar (nomor + barang + size, masih menunggu) = tidak dobel, nama diperbarui kalau baru diisi. */
+const warnaBersih = (v: unknown) => {
+  const t = norm(v);
+  return /^(null|undefined|-)$/.test(t) ? '' : t;
+};
+
+/**
+ * Baris yang sama (nomor + produk + size, masih menunggu) sudah ada, jadi TIDAK dibuat baris baru (batasan unik di database).
+ * - Nama dari catatan baru hanya mengisi baris lama yang belum punya nama; nama yang sudah ada tidak ditimpa.
+ * - Kalau warnanya BEDA dari yang tercatat (batasan unik tidak memuat warna), jangan bilang "sudah ada": model diminta eskalasi.
+ * Gagal membaca/mengisi nama tidak boleh menggagalkan jawaban ke customer.
+ */
+async function sudahTerdaftar(service: any, entry: WaitlistEntry, label: string): Promise<{ text: string; isError?: boolean }> {
+  try {
+    const { data } = await service
+      .from('restock_waitlist')
+      .select('id, nama, warna')
+      .eq('nomor', entry.nomor)
+      .eq('product_id', entry.product_id)
+      .eq('size', entry.size)
+      .eq('status', 'menunggu')
+      .limit(1);
+    const lama = Array.isArray(data) ? data[0] : null;
+    if (lama) {
+      const warnaLama = warnaBersih(lama.warna);
+      const warnaBaru = warnaBersih(entry.warna);
+      if (warnaLama && warnaBaru && warnaLama !== warnaBaru) {
+        return {
+          isError: true,
+          text: `Customer ini sudah menunggu ${entry.produk} size ${entry.size} warna ${lama.warna}. Sistem belum bisa menyimpan warna ${entry.warna} untuk produk dan size yang sama: jangan bilang sudah tercatat, gunakan teruskan_admin.`,
+        };
+      }
+      if (entry.nama && !String(lama.nama ?? '').trim()) {
+        await service.from('restock_waitlist').update({ nama: entry.nama }).eq('id', lama.id).eq('status', 'menunggu');
+      }
+    }
+  } catch {
+    // tetap jawab "sudah ada": barangnya memang sudah tercatat
+  }
+  return { text: `${label} sudah ada di daftar tunggu customer ini. Cukup konfirmasi bahwa akan dikabari.` };
+}
+
+/** Simpan; sudah terdaftar (nomor + barang + size, masih menunggu) = tidak dobel (lihat `sudahTerdaftar`). */
 export async function saveWaitlist(service: any, entry: WaitlistEntry): Promise<{ text: string; isError?: boolean }> {
   const { error } = await service.from('restock_waitlist').insert(entry);
   const label = `${entry.produk}${entry.warna ? ` ${entry.warna}` : ''} size ${entry.size}`;
   if (!error) return { text: `Tercatat di daftar tunggu: ${label}. Balas customer bahwa kamu akan mengabari saat stok masuk.` };
-  if (String(error.code) === '23505') {
-    if (entry.nama) {
-      await service
-        .from('restock_waitlist')
-        .update({ nama: entry.nama })
-        .eq('nomor', entry.nomor)
-        .eq('product_id', entry.product_id)
-        .eq('size', entry.size)
-        .eq('status', 'menunggu');
-    }
-    return { text: `${label} sudah ada di daftar tunggu customer ini. Cukup konfirmasi bahwa akan dikabari.` };
-  }
+  if (String(error.code) === '23505') return sudahTerdaftar(service, entry, label);
   return { isError: true, text: `Gagal mencatat daftar tunggu: ${error.message}` };
 }
