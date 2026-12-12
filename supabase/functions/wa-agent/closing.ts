@@ -11,9 +11,6 @@ import { findRecentSameOrder, findUngroundedClosingData, sameOrderMessage, ungro
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
 
-/** Diskon promo free cover (= `COVER_DISCOUNT` di samaqu `lib/draft-cover-discount.ts`): server memakai MAX(diskon, promo), bukan jumlah. */
-const DISKON_BONUS_COVER = 35_000;
-
 /**
  * Satu langkah closing: catat closing → simpan draft Perlu Review → kabari admin.
  *
@@ -116,12 +113,12 @@ export async function saveDraft(
   } catch {
     partaiTakTerbaca = true;
   }
-  // Bonus cover dan diskon partai harus dijumlah: server hanya mengambil yang lebih besar dari (diskon, promo cover).
-  const diskon = partai.diskon + (partai.diskon > 0 && bonus ? DISKON_BONUS_COVER : 0);
+  // Pesanan kena diskon partai TIDAK dapat free cover + hanger (acc Surya 12 Des 2026).
+  const bonusAkhir = bonus && partai.diskon === 0;
 
   const potong = String(args.potong_panjang || '').trim();
   const payload = {
-    free_cover_hanger: bonus,
+    free_cover_hanger: bonusAkhir,
     customer_name: String(args.nama || '').trim(),
     customer_whatsapp: nomor,
     source: 'whatsapp',
@@ -132,14 +129,14 @@ export async function saveDraft(
       ? { shipping_cost_original: Math.round(Number(args.ongkir_asli)) }
       : {}),
     shipping_method: String(args.kurir || '').trim(),
-    discount: diskon,
+    discount: partai.diskon,
     payment_status: 'paid',
     notes: [
       String(args.catatan_lebih_bayar || '').trim(),
       catatanPartai(partai),
       partaiTakTerbaca ? 'Diskon partai tidak terbaca otomatis: cek jumlah pcs (20+ = 15%, 100+ = 25%) sebelum menyetujui' : '',
       potong ? `${POTONG_PANJANG_LABEL}: ${potong}` : '',
-      bonus ? 'Bonus Free Cover Hanger (pembelian pertama) - harga normal, diskon Rp35.000 diisi admin' : '',
+      bonusAkhir ? 'Bonus Free Cover Hanger (pembelian pertama) - harga normal, diskon Rp35.000 diisi admin' : '',
     ].filter(Boolean).join(' - '),
     potong_panjang: potong,
     shipping: {
@@ -162,9 +159,9 @@ export async function saveDraft(
         ai_note: 'Draft dari chat WA',
       }),
     });
-    return { result: saved?.duplicate ? 'duplicate' : 'saved', bonus };
+    return { result: saved?.duplicate ? 'duplicate' : 'saved', bonus: bonusAkhir };
   } catch (error: any) {
-    return { result: 'failed', bonus, error: String(error?.message || error) };
+    return { result: 'failed', bonus: bonusAkhir, error: String(error?.message || error) };
   }
 }
 

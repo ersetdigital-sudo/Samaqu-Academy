@@ -23,7 +23,7 @@ test('tingkat: 19 = 0%, 20 dan 99 = 15%, 100 ke atas = 25%', () => {
   for (const [pcs, persen] of [[1, 0], [19, 0], [20, 15], [50, 15], [99, 15], [100, 25], [250, 25]]) assert.equal(persenPartai(pcs), persen, `${pcs} pcs`);
 });
 
-test('hitung: campur thobe + kandora, cover/kabak/jasa tidak ikut', () => {
+test('hitung: semua produk ikut (termasuk cover dan kabak), KECUALI jasa potong panjang', () => {
   const baris = [
     { kategori: 'Thobe', quantity: 12, amount: 12 * THOBE },
     { kategori: 'Kandora', quantity: 8, amount: 8 * KANDORA },
@@ -32,11 +32,13 @@ test('hitung: campur thobe + kandora, cover/kabak/jasa tidak ikut', () => {
     { kategori: 'Jasa', quantity: 1, amount: 35000 },
   ];
   const d = hitungDiskonPartai(baris);
-  assert.equal(d.pcs, 20);
+  assert.equal(d.pcs, 28); // 12 + 8 + 5 + 3, jasa tidak dihitung
   assert.equal(d.persen, 15);
-  assert.equal(d.diskon, Math.round(0.15 * (12 * THOBE + 8 * KANDORA)));
-  // pcs pakaian 19 + banyak cover = tetap tidak berhak
-  assert.equal(hitungDiskonPartai([{ kategori: 'Thobe', quantity: 19, amount: 19 * THOBE }, { kategori: 'Cover & Hanger', quantity: 10, amount: 350000 }]).diskon, 0);
+  assert.equal(d.diskon, Math.round(0.15 * (12 * THOBE + 8 * KANDORA + 5 * 35000 + 3 * 80000)));
+  // jasa saja, atau jasa yang menggenapkan jumlah, tidak membuat berhak
+  assert.equal(hitungDiskonPartai([{ kategori: 'Thobe', quantity: 19, amount: 19 * THOBE }, { kategori: 'Jasa', quantity: 5, amount: 175000 }]).diskon, 0);
+  // 19 pakaian + 1 cover = 20 pcs = berhak
+  assert.equal(hitungDiskonPartai([{ kategori: 'Thobe', quantity: 19, amount: 19 * THOBE }, { kategori: 'Cover & Hanger', quantity: 1, amount: 35000 }]).persen, 15);
   assert.equal(hitungDiskonPartai([{ kategori: 'Koko', quantity: 100, amount: 100 * 239000 }]).persen, 25);
   assert.deepEqual(hitungDiskonPartai([]), { pcs: 0, persen: 0, diskon: 0 });
 });
@@ -59,6 +61,7 @@ const invoiceLines = [
 ];
 
 test('invoice: format skill, diskon partai masuk total, rekening dan permintaan bukti ada', () => {
+  // 20 thobe + 1 cover = 21 pcs; cover ikut didiskon (semua produk kecuali jasa)
   const partai = hitungDiskonPartai([{ kategori: 'Thobe', quantity: 20, amount: 20 * THOBE }, { kategori: 'Cover & Hanger', quantity: 1, amount: 35000 }]);
   const r = buildRekap({
     lines: invoiceLines,
@@ -74,10 +77,10 @@ test('invoice: format skill, diskon partai masuk total, rekening dan permintaan 
   assert.equal(r.final, true);
   assert.match(t, /^Ini rinciannya ya Ka:\n\nINVOICE PESANAN SAMAQU\n\nNama: Budi Santoso\nNo\. WA: 081234567890\nAlamat: Jl\. Sudirman/);
   assert.match(t, /Pesanan:\n20 x Thobe Broken White Jiharkah \(kain B-01\), size M @Rp359\.000\nRp7\.180\.000\n\n1 x Cover Thobe \+ Hanger\nRp35\.000/);
-  assert.match(t, /Diskon partai 15% \(20 pcs\): -Rp1\.077\.000/);
+  assert.match(t, /Diskon partai 15% \(21 pcs\): -Rp1\.082\.250/);
   assert.match(t, /Ongkir J&T EZ \(estimasi 2-4 hari\): ~Rp9\.000~ Gratis/);
-  // 7.180.000 + 35.000 - 1.077.000 + 0 (ongkir gratis)
-  assert.match(t, /Total: Rp6\.138\.000/);
+  // 7.180.000 + 35.000 - 1.082.250 + 0 (ongkir gratis)
+  assert.match(t, /Total: Rp6\.132\.750/);
   assert.match(t, /Pembayaran via transfer:\nBank BSI 7153280058\na\.n\. Ardo Babus Abdullah/);
   assert.match(t, /Kalau sudah transfer, kirim buktinya di sini ya\.$/);
   assert.doesNotMatch(t, /\bkami\b|Kakak|\bKak\b|hemat|Sudah benar semua/i);
@@ -134,33 +137,49 @@ test('draft: diskon partai ikut payload.discount (+ promo cover bila bonus), cat
     rupiah: (v: unknown) => `Rp${Number(v)}`,
   });
   const products = [{ id: 'thobe-a', category: 'Thobe', price: THOBE }, { id: 'cover-hanger', category: 'Cover & Hanger', price: 35000 }];
-  const args = (qty: number) => ({
+  const args = (qty: number, cover = 1) => ({
     nomor: '081234567890', inbox_id: 'i1', nama: 'Budi', alamat: 'Jl. A 1', kecamatan: 'Ciracas', kota: 'Jakarta Timur', provinsi: 'DKI Jakarta', kode_pos: '13730',
-    ongkir: 0, kurir: 'J&T EZ', items: [{ product_id: 'thobe-a', size: 'M', quantity: qty }, { product_id: 'cover-hanger', color: 'Cover Thobe + Hanger', size: 'ALL SIZE', quantity: 1 }],
+    ongkir: 0, kurir: 'J&T EZ',
+    items: [
+      { product_id: 'thobe-a', size: 'M', quantity: qty },
+      ...(cover ? [{ product_id: 'cover-hanger', color: 'Cover Thobe + Hanger', size: 'ALL SIZE', quantity: cover }] : []),
+    ],
   });
+  // 20 thobe + 1 cover berbayar = 21 pcs; cover ikut didiskon (semua produk kecuali jasa)
   const hasil = await saveDraft(args(20), '6281234567890', null, buatDeps(products, []) as any);
   assert.equal(hasil.result, 'saved');
   const p = kirim[0].payload;
-  assert.equal(p.discount, Math.round(0.15 * 20 * THOBE)); // cover berbayar tidak ikut dasar diskon
-  assert.match(p.notes, /Diskon partai 15% \(20 pcs\)/);
+  assert.equal(p.discount, Math.round(0.15 * (20 * THOBE + 35000)));
+  assert.match(p.notes, /Diskon partai 15% \(21 pcs\)/);
   assert.equal(p.items.find((i: any) => i.product_id === 'cover-hanger').cover_berbayar, true);
 
-  const ecer = await saveDraft(args(19), '6281234567890', null, buatDeps(products, []) as any);
+  // eceran: 19 thobe tanpa cover = 19 pcs, tidak ada diskon
+  const ecer = await saveDraft(args(19, 0), '6281234567890', null, buatDeps(products, []) as any);
   assert.equal(ecer.result, 'saved');
   assert.equal(kirim[1].payload.discount, 0);
   assert.doesNotMatch(kirim[1].payload.notes, /partai/i);
 
-  // bonus cover + partai: dijumlah (server memakai MAX, bukan jumlah)
-  const deps = { ...buatDeps(products, []), decideBonus: async () => ({ cover: 'Cover Thobe + Hanger', reason: 'baru' }) };
-  await saveDraft(args(100), '6281234567890', null, deps as any);
-  assert.equal(kirim[2].payload.discount, Math.round(0.25 * 100 * THOBE) + 35000);
+  // pesanan partai TIDAK dapat free cover: bonus dibuang walau customer baru, diskon = partai saja (tanpa +Rp35.000)
+  const depsBaru = { ...buatDeps(products, []), decideBonus: async () => ({ cover: 'Cover Thobe + Hanger', reason: 'baru' }) };
+  const partaiBaru = await saveDraft(args(100), '6281234567890', null, depsBaru as any);
+  assert.equal(partaiBaru.bonus, false);
+  assert.equal(kirim[2].payload.free_cover_hanger, false);
+  assert.equal(kirim[2].payload.discount, Math.round(0.25 * (100 * THOBE + 35000)));
+  assert.doesNotMatch(kirim[2].payload.notes, /Bonus Free Cover/);
+
+  // pesanan biasa (bukan partai), customer baru: bonus free cover tetap berlaku seperti sebelumnya
+  const biasa = await saveDraft(args(1, 0), '6281234567890', null, depsBaru as any);
+  assert.equal(biasa.bonus, true);
+  assert.equal(kirim[3].payload.free_cover_hanger, true);
+  assert.equal(kirim[3].payload.discount, 0);
+  assert.match(kirim[3].payload.notes, /Bonus Free Cover Hanger/);
 
   // gagal membaca produk: tanpa diskon + catatan untuk admin, draft tetap tersimpan
   const rusak = { ...buatDeps(products, []), opsFetch: async (path: string, init?: any) => { if (init?.body) { kirim.push(JSON.parse(init.body)); return { ok: true }; } throw new Error('jaringan'); } };
   const gagal = await saveDraft(args(20), '6281234567890', null, rusak as any);
   assert.equal(gagal.result, 'saved');
-  assert.equal(kirim[3].payload.discount, 0);
-  assert.match(kirim[3].payload.notes, /Diskon partai tidak terbaca otomatis/);
+  assert.equal(kirim[4].payload.discount, 0);
+  assert.match(kirim[4].payload.notes, /Diskon partai tidak terbaca otomatis/);
 });
 
 test('catatanPartai: kosong tanpa diskon', () => {

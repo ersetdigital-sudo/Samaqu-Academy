@@ -2,8 +2,9 @@
  * Diskon partai (acc Surya 12 Des 2026): 20-99 pcs = 15%, 100 pcs ke atas = 25%, dari HARGA KATALOG tiap item.
  * Boleh campur size, warna, dan series. Eceran (di bawah 20 pcs) tidak ada diskon.
  *
- * Yang dihitung hanya pakaian (Thobe, Kandora, Koko, Vest). Cover & Hanger, Kabak, dan jasa potong panjang
- * tidak masuk jumlah pcs dan tidak didiskon.
+ * Berlaku untuk SEMUA produk (termasuk Cover & Hanger dan Kabak) KECUALI jasa potong panjang (kategori "Jasa").
+ * Pesanan yang kena diskon partai TIDAK mendapat bonus free cover + hanger (aturan dipasang di pemanggil:
+ * `rekap_pesanan` dan `closing.ts`).
  *
  * Modul murni (tanpa jaringan): dipakai `rekap_pesanan` (tampilan ke customer) dan `closing.ts` (draft Perlu Review)
  * supaya angkanya selalu sama. Diuji di scripts/test-partai.mts.
@@ -15,7 +16,8 @@ export const TINGKAT_PARTAI = [
   { min: 20, persen: 15 },
 ] as const;
 
-const KATEGORI_BERHAK = new Set(['thobe', 'kandora', 'koko', 'vest']);
+/** Satu-satunya yang tidak didiskon: jasa potong panjang. Kategori lain (termasuk yang tak terbaca) ikut. */
+const KATEGORI_TIDAK_BERHAK = new Set(['jasa']);
 
 export interface BarisPartai {
   kategori?: unknown;
@@ -36,7 +38,7 @@ export interface DiskonPartai {
 export const persenPartai = (pcs: number): number => TINGKAT_PARTAI.find((t) => pcs >= t.min)?.persen ?? 0;
 
 export function hitungDiskonPartai(baris: BarisPartai[]): DiskonPartai {
-  const berhak = (baris || []).filter((b) => KATEGORI_BERHAK.has(String(b?.kategori ?? '').trim().toLowerCase()));
+  const berhak = (baris || []).filter((b) => !KATEGORI_TIDAK_BERHAK.has(String(b?.kategori ?? '').trim().toLowerCase()));
   const pcs = berhak.reduce((sum, b) => sum + Math.max(0, Math.round(Number(b.quantity) || 0)), 0);
   const persen = persenPartai(pcs);
   const dasar = berhak.reduce((sum, b) => sum + Math.max(0, Number(b.amount) || 0), 0);

@@ -968,11 +968,13 @@ export async function executeTool(
           .join(', ');
         // Diskon partai (20-99 pcs 15%, 100+ 25%) dihitung di kode dari harga katalog yang sama dengan baris di atas.
         const partai = hitungDiskonPartai(dasarPartai);
+        // Pesanan kena diskon partai TIDAK dapat free cover + hanger (acc Surya 12 Des 2026).
+        const bonusCover = partai.diskon > 0 ? null : bonus.cover;
         const rekap = buildRekap({
           lines,
           services,
           chosenService: String(args.layanan || ''),
-          bonus: bonus.cover,
+          bonus: bonusCover,
           potongPanjang: args.potong_panjang
             ? { label: String(args.potong_panjang).trim(), amount: 35_000 }
             : null,
@@ -989,7 +991,7 @@ export async function executeTool(
             '-----',
             rekap.customerText,
             '-----',
-            `CATATAN INTERNAL (jangan dikirim): bonus ${bonus.cover ? 'YA' : 'TIDAK'} — ${bonus.reason}.`,
+            `CATATAN INTERNAL (jangan dikirim): bonus ${bonusCover ? 'YA' : 'TIDAK'} — ${partai.diskon > 0 ? 'pesanan partai tidak dapat free cover' : bonus.reason}.`,
             catatanPartai(partai) ? `CATATAN INTERNAL (jangan dikirim): ${catatanPartai(partai)} sudah termasuk di Total.` : '',
             (() => {
               // Promo ongkir: catat_closing perlu tahu tarif J&T asli (`ongkir_asli`) di samping ongkir yang dibayar.
