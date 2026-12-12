@@ -18,6 +18,18 @@ import { buildWaitlistEntry, cekKatalog, saveWaitlist } from './restock.ts';
 import { resolveProofInboxId, type ProofIndex } from './history.ts';
 import { coverForCategory, readCoverStock } from './cover-stock.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
+import { catatanPartai, hitungDiskonPartai, type BarisPartai } from './partai.ts';
+
+/**
+ * Rekening untuk invoice. Sumber yang sama dengan tool `info_rekening` (secret MCP_REKENING = "bank|nomor|atas nama");
+ * kalau secret tidak ada, rekening resmi yang sama yang tertulis di persona. Dibaca saat dipakai, bukan saat dimuat.
+ */
+function rekeningBaris(): string[] {
+  const [bank, nomor, atasNama] = String(Deno.env.get('MCP_REKENING') || '').split('|').map((s) => s.trim());
+  return bank && nomor && atasNama
+    ? [`Bank ${bank} ${nomor}`, `a.n. ${atasNama}`]
+    : ['Bank BSI 7153280058', 'a.n. Ardo Babus Abdullah'];
+}
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
@@ -207,10 +219,10 @@ export const WA_TOOLS: MimoToolDefinition[] = [
     function: {
       name: 'rekap_pesanan',
       description:
-        'WAJIB dipakai SEBELUM mengirim nomor rekening. Menghitung harga, berat, ongkir J&T, total, ' +
+        'WAJIB dipakai SEBELUM menagih pembayaran. Menghitung harga, berat, ongkir J&T, diskon partai (20 pcs ke atas), total, ' +
         'DAN memutuskan bonus cover + hanger (cek stok cover + customer baru) dari database. ' +
-        'Hasilnya teks rekap siap kirim: salin persis lewat kirim_wa, jangan diubah atau ditambah. ' +
-        'Rekening baru dikirim setelah customer menyetujui rekap.',
+        'Hasilnya teks invoice siap kirim (sudah memuat rekening dan permintaan bukti transfer): salin persis lewat kirim_wa, ' +
+        'jangan diubah atau ditambah; boleh diawali SATU blok respons singkat di atasnya. Jangan kirim rekening terpisah.',
       parameters: {
         type: 'object',
         properties: {
@@ -877,6 +889,7 @@ export async function executeTool(
         }
 
         const lines: RekapLine[] = [];
+        const dasarPartai: BarisPartai[] = [];
         const covers = new Set<string>();
         let weight = 0;
 
@@ -905,7 +918,18 @@ export async function executeTool(
           const kain = product.jenis_kain?.name || product.kain;
           const label = [product.name, product.series].filter(Boolean).join(' ') +
             (kain ? ` (kain ${kain})` : '') + (size ? ` ${size}` : '');
-          lines.push({ label, quantity, amount: price * quantity });
+          // Invoice: pakaian = "produk series (kain X), size M"; cover/kabak = nama varian (mis. "Cover Thobe + Hanger") tanpa size.
+          const pakaian = ['thobe', 'kandora', 'koko', 'vest'].includes(String(product.category || '').trim().toLowerCase());
+          const namaProduk = [product.name, product.series].filter(Boolean).join(' ');
+          lines.push({
+            label,
+            quantity,
+            amount: price * quantity,
+            produk: pakaian ? namaProduk + (kain ? ` (kain ${kain})` : '') : String(item?.color || '').trim() || namaProduk,
+            size: pakaian ? size : '',
+            unit: price,
+          });
+          dasarPartai.push({ kategori: product.category, quantity, amount: price * quantity });
           const cover = coverForCategory(product.category);
           if (cover) covers.add(cover);
         }
@@ -942,6 +966,8 @@ export async function executeTool(
         const shipTo = [String(args.nama || '').trim(), String(args.alamat || '').trim()]
           .filter(Boolean)
           .join(', ');
+        // Diskon partai (20-99 pcs 15%, 100+ 25%) dihitung di kode dari harga katalog yang sama dengan baris di atas.
+        const partai = hitungDiskonPartai(dasarPartai);
         const rekap = buildRekap({
           lines,
           services,
@@ -950,16 +976,21 @@ export async function executeTool(
           potongPanjang: args.potong_panjang
             ? { label: String(args.potong_panjang).trim(), amount: 35_000 }
             : null,
-          shipTo,
+          diskonPartai: partai,
+          nama: String(args.nama || ''),
+          nomor,
+          alamat: String(args.alamat || ''),
+          rekening: rekeningBaris(),
         });
 
         return {
           text: [
-            'TEKS UNTUK CUSTOMER (kirim lewat kirim_wa PERSIS seperti di antara garis, tanpa ditambah/diubah):',
+            'TEKS UNTUK CUSTOMER (kirim lewat kirim_wa PERSIS seperti di antara garis, tanpa diubah; boleh diawali SATU blok respons singkat di atasnya, lalu baris kosong):',
             '-----',
             rekap.customerText,
             '-----',
             `CATATAN INTERNAL (jangan dikirim): bonus ${bonus.cover ? 'YA' : 'TIDAK'} — ${bonus.reason}.`,
+            catatanPartai(partai) ? `CATATAN INTERNAL (jangan dikirim): ${catatanPartai(partai)} sudah termasuk di Total.` : '',
             (() => {
               // Promo ongkir: catat_closing perlu tahu tarif J&T asli (`ongkir_asli`) di samping ongkir yang dibayar.
               const chosen = rekap.final ? pickService(services, String(args.layanan || '')) : null;
@@ -968,7 +999,7 @@ export async function executeTool(
                 : '';
             })(),
             rekap.final
-              ? 'Rekening baru dikirim setelah customer menyetujui rekap ini.'
+              ? 'Rekening SUDAH ada di teks di atas: jangan kirim rekening atau rincian terpisah. Customer tinggal transfer dan kirim bukti.'
               : 'Layanan belum dipilih: tunggu pilihan customer, lalu panggil rekap_pesanan lagi dengan `layanan`.',
             shipTo ? '' : 'Nama/alamat belum diisi: tanyakan dulu sebelum rekap final.',
           ].filter(Boolean).join('\n'),

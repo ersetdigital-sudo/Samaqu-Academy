@@ -9,6 +9,10 @@ import {
 import { coverForCategory } from './cover-stock.ts';
 import { findRecentSameOrder, findUngroundedClosingData, sameOrderMessage, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
+import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
+
+/** Diskon promo free cover (= `COVER_DISCOUNT` di samaqu `lib/draft-cover-discount.ts`): server memakai MAX(diskon, promo), bukan jumlah. */
+const DISKON_BONUS_COVER = 35_000;
 
 /**
  * Satu langkah closing: catat closing → simpan draft Perlu Review → kabari admin.
@@ -69,8 +73,8 @@ async function unknownProductIds(items: any[], deps: ClosingDeps): Promise<strin
   }
 }
 
-/** Simpan draft transaksi di Perlu Review. Tidak membuat order, tidak memotong stok. */
-async function saveDraft(
+/** Simpan draft transaksi di Perlu Review. Tidak membuat order, tidak memotong stok. (export: diuji di scripts/test-partai.mts) */
+export async function saveDraft(
   args: Record<string, any>,
   nomor: string,
   proofUrl: string | null,
@@ -92,6 +96,29 @@ async function saveDraft(
     bonus = false; // ragu = tanpa bonus
   }
 
+  // Diskon partai (20-99 pcs 15%, 100+ 25%) dari harga katalog, sama dengan yang tampil di rekap. Server mengabaikan
+  // `price` dari bot tapi MENGHORMATI `discount`; jadi tanpa ini draft partai tercatat tanpa diskon. Gagal baca = tanpa
+  // diskon + catatan untuk admin (draft tetap lewat Perlu Review).
+  let partai: DiskonPartai = { pcs: 0, persen: 0, diskon: 0 };
+  let partaiTakTerbaca = false;
+  try {
+    const [products, variants] = await Promise.all([
+      deps.opsFetch('/api/ops/products'),
+      deps.opsFetch('/api/ops/product-variants'),
+    ]);
+    partai = hitungDiskonPartai(
+      barisPartaiDariItems(
+        items,
+        new Map<string, any>((products?.items || []).map((p: any) => [String(p.id), p])),
+        new Map<string, any>((variants?.items || []).map((v: any) => [String(v.product_id), v])),
+      ),
+    );
+  } catch {
+    partaiTakTerbaca = true;
+  }
+  // Bonus cover dan diskon partai harus dijumlah: server hanya mengambil yang lebih besar dari (diskon, promo cover).
+  const diskon = partai.diskon + (partai.diskon > 0 && bonus ? DISKON_BONUS_COVER : 0);
+
   const potong = String(args.potong_panjang || '').trim();
   const payload = {
     free_cover_hanger: bonus,
@@ -105,10 +132,12 @@ async function saveDraft(
       ? { shipping_cost_original: Math.round(Number(args.ongkir_asli)) }
       : {}),
     shipping_method: String(args.kurir || '').trim(),
-    discount: 0,
+    discount: diskon,
     payment_status: 'paid',
     notes: [
       String(args.catatan_lebih_bayar || '').trim(),
+      catatanPartai(partai),
+      partaiTakTerbaca ? 'Diskon partai tidak terbaca otomatis: cek jumlah pcs (20+ = 15%, 100+ = 25%) sebelum menyetujui' : '',
       potong ? `${POTONG_PANJANG_LABEL}: ${potong}` : '',
       bonus ? 'Bonus Free Cover Hanger (pembelian pertama) - harga normal, diskon Rp35.000 diisi admin' : '',
     ].filter(Boolean).join(' - '),

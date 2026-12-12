@@ -4,12 +4,22 @@
  * Fungsi murni (tanpa fetch) supaya bisa diuji terpisah. Semua angka datang dari
  * `rekap_pesanan` (database), jadi model cukup menyalin hasilnya — tidak menghitung,
  * tidak memutuskan bonus sendiri.
+ *
+ * Format final (12 Des 2026) = invoice yang sama dengan skill "Sales Berpengalaman":
+ * "Ini rinciannya ya Ka:" + INVOICE PESANAN SAMAQU + rekening + permintaan bukti transfer.
+ * Kalimat pembukanya dibaca pengaman (`rekapTerakhirDiChat`), jangan diubah tanpa mengubah pengaman itu.
  */
 
 export interface RekapLine {
   label: string; // mis. "Thobe Broken White Nahawand (kain B-01) M"
   quantity: number;
   amount: number; // harga x jumlah
+  /** Nama untuk invoice, mis. "Thobe Broken White Nahawand (kain B-01)" (tanpa size). Kosong = pakai `label`. */
+  produk?: string;
+  /** Size untuk invoice; kosong untuk barang tanpa size (cover, kabak). */
+  size?: string;
+  /** Harga satuan; ditulis "@Rp..." kalau jumlah lebih dari 1. */
+  unit?: number;
 }
 
 export interface RekapService {
@@ -31,12 +41,19 @@ export interface RekapInput {
   /** Nama cover kalau customer berhak bonus (sudah dicek stok + customer baru). */
   bonus?: string | null;
   potongPanjang?: { label: string; amount: number } | null;
-  /** "Nama, alamat lengkap" — ditulis sekali supaya customer bisa cek salah ketik. */
-  shipTo?: string;
+  /** Diskon partai (20-99 pcs 15%, 100+ 25%); dihitung `partai.ts`. Kosong/0 = tidak ada. */
+  diskonPartai?: { pcs: number; persen: number; diskon: number } | null;
+  /** Data pemesan untuk invoice; baris yang kosong tidak ditulis. */
+  nama?: string;
+  /** Nomor WA customer (62.../08...); ditulis dengan awalan 08. */
+  nomor?: string;
+  alamat?: string;
+  /** Baris rekening, mis. ["Bank BSI 7153280058", "a.n. Ardo Babus Abdullah"]. Kosong = blok pembayaran tidak ditulis. */
+  rekening?: string[];
 }
 
 export interface RekapOutput {
-  /** Teks siap kirim ke customer (sudah termasuk pertanyaan penutup). */
+  /** Teks siap kirim ke customer. */
   customerText: string;
   /** Status untuk model, bukan untuk customer. */
   final: boolean;
@@ -44,7 +61,7 @@ export interface RekapOutput {
 
 export const rupiah = (value: unknown) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
 
-/** Ongkir yang ditagih untuk satu layanan: setelah promo kalau ada, kalau tidak tarif J&T. */
+/** Ongkir yang ditagih untuk satu layanan: setelah promo kalau ada, kalau tarif J&T. */
 export const ongkirBayar = (service: RekapService) => (service.promoLabel && typeof service.payCost === 'number' ? service.payCost : service.cost);
 
 /** Cocokkan pilihan customer ("ez", "J&T EZ", "reguler") ke salah satu layanan. */
@@ -59,42 +76,77 @@ export function pickService(services: RekapService[], chosen?: string): RekapSer
   );
 }
 
+/** "628123..." / "8123..." -> "08123..."; kosong kalau tidak ada angka. */
+export function nomorTampil(nomor?: string): string {
+  const digits = String(nomor || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('62')) return `0${digits.slice(2)}`;
+  return digits.startsWith('0') ? digits : `0${digits}`;
+}
+
+const rapi = (text?: string) => String(text || '').replace(/\s+/g, ' ').trim();
+/** "2-4" -> "2-4 hari"; teks yang sudah memuat huruf dibiarkan. */
+const etdTeks = (etd?: string) => {
+  const value = rapi(etd);
+  return value && /^[\d\s\-–]+$/.test(value) ? `${value} hari` : value;
+};
+
+/** Satu barang di invoice: "N x produk, size S" lalu harganya di baris sendiri. */
+function blokBarang(line: RekapLine): string {
+  if (!line.produk) return `${line.label} x${line.quantity} - ${rupiah(line.amount)}`;
+  const satuan = line.quantity > 1 && line.unit ? ` @${rupiah(line.unit)}` : '';
+  return `${line.quantity} x ${line.produk}${line.size ? `, size ${line.size}` : ''}${satuan}\n${rupiah(line.amount)}`;
+}
+
 export function buildRekap(input: RekapInput): RekapOutput {
   const subtotal =
     input.lines.reduce((sum, line) => sum + line.amount, 0) + (input.potongPanjang?.amount || 0);
-  const items = input.lines.map((line) => `${line.label} x${line.quantity} - ${rupiah(line.amount)}`);
-  if (input.potongPanjang) {
-    items.push(`Potong panjang ${input.potongPanjang.label} - ${rupiah(input.potongPanjang.amount)}`);
-  }
-  if (input.bonus) items.push(`Bonus ${input.bonus} (gratis)`);
-
-  const shipTo = input.shipTo ? `Dikirim ke ${input.shipTo.replace(/\s+/g, ' ').trim().replace(/\.$/, '')}.` : '';
+  const partai = input.diskonPartai && input.diskonPartai.diskon > 0 ? input.diskonPartai : null;
+  const potongan = partai?.diskon || 0;
+  const barisPartai = partai ? `Diskon partai ${partai.persen}% (${partai.pcs} pcs): -${rupiah(partai.diskon)}` : '';
   const service = pickService(input.services, input.chosenService);
 
   // Belum ada layanan yang jelas: tampilkan pilihan + total masing-masing, tanya pilih.
   if (!service) {
-    const options = input.services.map(
-      (s) =>
-        `J&T ${s.name} ${s.promoLabel ? `~${rupiah(s.cost)}~ ` : ''}${rupiah(ongkirBayar(s))}${s.promoLabel ? ` (${s.promoLabel.includes('Rp') ? s.promoLabel : `${s.promoLabel}, hemat ${rupiah(s.discount)}`})` : ''}${s.etd ? ` (${s.etd})` : ''}, total ${rupiah(subtotal + ongkirBayar(s))}`,
-    );
+    const items = input.lines.map((line) => `${line.label} x${line.quantity} - ${rupiah(line.amount)}`);
+    if (input.potongPanjang) items.push(`Potong panjang ${input.potongPanjang.label} - ${rupiah(input.potongPanjang.amount)}`);
+    if (input.bonus) items.push(`Bonus ${input.bonus} (gratis)`);
+    if (barisPartai) items.push(barisPartai);
+    const options = input.services.map((s) => {
+      const bayar = ongkirBayar(s);
+      const coret = s.promoLabel ? `~${rupiah(s.cost)}~ ` : '';
+      const etd = etdTeks(s.etd);
+      return `J&T ${s.name} ${coret}${rupiah(bayar)}${etd ? ` (${etd})` : ''}, total ${rupiah(subtotal - potongan + bayar)}`;
+    });
     return {
       final: false,
-      customerText: [items.join('\n'), `Untuk alamat Kakak ada ${options.length} pilihan:\n${options.join('\n')}`, 'Kakak pilih yang mana Ka?']
-        .join('\n\n'),
+      customerText: [items.join('\n'), `Untuk alamat itu ada ${options.length} pilihan:\n${options.join('\n')}`, 'Pilih yang mana Ka?'].join('\n\n'),
     };
   }
 
-  const blocks = [
-    'Siap Ka, ini rekap pesanannya:',
-    [
-      ...items,
-      service.promoLabel
-        ? `Ongkir J&T ${service.name}${service.etd ? ` (${service.etd})` : ''} ~${rupiah(service.cost)}~ ${ongkirBayar(service) <= 0 ? 'GRATIS' : rupiah(ongkirBayar(service))} (${service.promoLabel})`
-        : `Ongkir J&T ${service.name}${service.etd ? ` (${service.etd})` : ''} ${rupiah(service.cost)}`,
-      `Total ${rupiah(subtotal + ongkirBayar(service))}`,
-    ].join('\n'),
-  ];
-  if (shipTo) blocks.push(shipTo);
-  blocks.push('Sudah benar semua Ka?');
+  const bayar = ongkirBayar(service);
+  const etd = etdTeks(service.etd);
+  const ongkir = `Ongkir J&T ${service.name}${etd ? ` (estimasi ${etd})` : ''}: ${
+    service.promoLabel ? `~${rupiah(service.cost)}~ ${bayar <= 0 ? 'Gratis' : rupiah(bayar)}` : rupiah(service.cost)
+  }`;
+
+  const identitas = [
+    rapi(input.nama) ? `Nama: ${rapi(input.nama)}` : '',
+    nomorTampil(input.nomor) ? `No. WA: ${nomorTampil(input.nomor)}` : '',
+    rapi(input.alamat) ? `Alamat: ${rapi(input.alamat).replace(/\.$/, '')}` : '',
+  ].filter(Boolean);
+
+  const pesanan = input.lines.map(blokBarang);
+  if (input.potongPanjang) pesanan.push(`Potong panjang ${input.potongPanjang.label}\n${rupiah(input.potongPanjang.amount)}`);
+  if (input.bonus) pesanan.push(`Bonus ${input.bonus} (gratis)`);
+
+  const blocks = ['Ini rinciannya ya Ka:', 'INVOICE PESANAN SAMAQU'];
+  if (identitas.length) blocks.push(identitas.join('\n'));
+  blocks.push(`Pesanan:\n${pesanan.join('\n\n')}`);
+  if (barisPartai) blocks.push(barisPartai);
+  blocks.push(ongkir);
+  blocks.push(`Total: ${rupiah(subtotal - potongan + bayar)}`);
+  if (input.rekening?.length) blocks.push(['Pembayaran via transfer:', ...input.rekening].join('\n'));
+  blocks.push('Kalau sudah transfer, kirim buktinya di sini ya.');
   return { final: true, customerText: blocks.join('\n\n') };
 }

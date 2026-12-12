@@ -31,9 +31,10 @@ export function rekapMemuat(p: Permintaan, items: any[], products: Map<string, a
 export const hanyaCover = (items: any[]): boolean =>
   (items || []).length > 0 && items.every((i) => /^cover/i.test(String(i?.product_id || '')));
 
-/** Teks rekap terakhir yang pernah dikirim bot di chat. */
+/** Teks rekap terakhir yang pernah dikirim bot di chat. Pembuka lama ("ini rekap pesanannya") dan baru ("ini rinciannya ya Ka") dikenali. */
+export const PEMBUKA_REKAP = /ini rekap pesanannya|ini rinciannya ya/i;
 export function rekapTerakhirDiChat(chatLines: string[]): string {
-  for (let i = (chatLines || []).length - 1; i >= 0; i--) if (/ini rekap pesanannya/i.test(String(chatLines[i]))) return String(chatLines[i]);
+  for (let i = (chatLines || []).length - 1; i >= 0; i--) if (PEMBUKA_REKAP.test(String(chatLines[i]))) return String(chatLines[i]);
   return '';
 }
 
