@@ -1,3 +1,6 @@
+/** Kode galat server saat versi Perilaku AI di database sudah berubah; harus sama dengan `behavior-lock.ts` di edge function. */
+export const STALE_SETTINGS_CODE = 'stale_settings';
+
 export type AiPlan = 'payg' | 'token_plan' | 'custom';
 export type ResponseLength = 'pendek' | 'sedang' | 'panjang';
 

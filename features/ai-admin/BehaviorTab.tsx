@@ -4,11 +4,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
-import type {
-  AiBehavior,
-  AiSettings,
-  AiSettingsPayload,
-  ResponseLength,
+import {
+  STALE_SETTINGS_CODE,
+  type AiBehavior,
+  type AiSettings,
+  type AiSettingsPayload,
+  type ResponseLength,
 } from '@/lib/ai/admin';
 import { invokeAiAdmin } from '@/lib/ai/remote';
 
@@ -88,6 +89,8 @@ export function BehaviorTab({ settings, defaults, onUpdate }: BehaviorTabProps) 
   const [previewQuestion, setPreviewQuestion] = useState('');
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [saving, setSaving] = useState(false);
+  // Simpan ditolak karena versi di database sudah berubah sejak halaman dibuka. Isi form tetap utuh supaya bisa disalin.
+  const [stale, setStale] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   // Terkunci (hanya baca) sampai klik Edit: mencegah ketikan atau Simpan tidak sengaja menimpa persona.
   const [editing, setEditing] = useState(false);
@@ -121,9 +124,15 @@ export function BehaviorTab({ settings, defaults, onUpdate }: BehaviorTabProps) 
 
   const save = async () => {
     setSaving(true);
-    const result = await invokeAiAdmin<AiSettingsPayload>('save_behavior', { behavior: form });
+    setStale(false);
+    // expectedUpdatedAt = versi database saat halaman dimuat (berubah setelah tiap simpan berhasil); lihat behavior-lock.ts.
+    const result = await invokeAiAdmin<AiSettingsPayload>('save_behavior', {
+      behavior: form,
+      expectedUpdatedAt: settings.updatedAt,
+    });
     setSaving(false);
     if (!result.ok || !result.data) {
+      if (result.code === STALE_SETTINGS_CODE) setStale(true);
       showToast(result.error ?? 'Gagal menyimpan perilaku AI', 'err');
       return;
     }
@@ -135,6 +144,7 @@ export function BehaviorTab({ settings, defaults, onUpdate }: BehaviorTabProps) 
   const cancelEdit = () => {
     setForm(formOf(settings.behavior));
     setPreview(null);
+    setStale(false);
     setEditing(false);
   };
 
@@ -352,6 +362,12 @@ export function BehaviorTab({ settings, defaults, onUpdate }: BehaviorTabProps) 
             </>
           )}
         </div>
+        {stale ? (
+          <p className="xs mt2" role="alert" style={{ color: 'var(--red)' }}>
+            Tidak disimpan: perilaku AI sudah diubah sejak halaman ini dibuka. Teks di atas tidak dihapus. Salin dulu,
+            muat ulang halaman, lalu simpan lagi.
+          </p>
+        ) : null}
       </div>
 
       <div className="card">

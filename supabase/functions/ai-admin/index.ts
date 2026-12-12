@@ -7,6 +7,7 @@ import {
   serviceClient,
 } from '../_shared/http.ts';
 import { decryptSecret, encryptSecret, last4 } from '../_shared/crypto.ts';
+import { STALE_SETTINGS_CODE, STALE_SETTINGS_MESSAGE, expectedVersionOf } from '../_shared/behavior-lock.ts';
 import { mimoChat, mimoModels, normalizeBaseUrl, type MimoModel } from '../_shared/mimo.ts';
 import { PROFILE_ACTIONS, handleProfileAction, safeProfilesPayload } from '../_shared/ai-profiles.ts';
 import {
@@ -364,13 +365,19 @@ Deno.serve(async (req) => {
 
       case 'save_behavior': {
         const behavior = mergeBehavior(body.behavior);
+        // Pengaman versi (behavior-lock.ts): tulis hanya kalau updated_at di database masih sama dengan yang
+        // dimuat halaman, dalam satu UPDATE. Tanpa versi (tab lama) atau versi beda = ditolak, tidak ada yang ditulis.
+        const expected = expectedVersionOf(body);
+        if (!expected) return json({ ok: false, code: STALE_SETTINGS_CODE, error: STALE_SETTINGS_MESSAGE });
         const { data, error } = await service
           .from('ai_settings')
           .update({ behavior, updated_by: user.id })
           .eq('id', 1)
+          .eq('updated_at', expected)
           .select('*')
-          .single();
-        if (error || !data) throw new AiError('Gagal menyimpan perilaku AI.', 500);
+          .maybeSingle();
+        if (error) throw new AiError('Gagal menyimpan perilaku AI.', 500);
+        if (!data) return json({ ok: false, code: STALE_SETTINGS_CODE, error: STALE_SETTINGS_MESSAGE });
         return json({
           ok: true,
           message: 'Perilaku AI berhasil disimpan.',
