@@ -8,6 +8,7 @@ import {
 } from '../_shared/wa/closing-core.mjs';
 import { coverForCategory } from './cover-stock.ts';
 import { findRecentSameOrder, findUngroundedClosingData, sameOrderMessage, ungroundedMessage } from './closing-guard.ts';
+import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 
 /**
  * Satu langkah closing: catat closing → simpan draft Perlu Review → kabari admin.
@@ -32,6 +33,8 @@ export interface ClosingContext {
   customerText?: string;
   /** Semua pesan bergambar yang dikenal run ini; selain bukti transfer = kemungkinan screenshot alamat. */
   proofs?: { mediaIds: Set<string> };
+  /** Isi chat (lama -> baru); dipakai membaca total rekap untuk pagar nominal. Kosong = pagar nominal dilewati (fail-open). */
+  chatLines?: string[];
 }
 
 type DraftResult = 'saved' | 'duplicate' | 'failed';
@@ -105,6 +108,7 @@ async function saveDraft(
     discount: 0,
     payment_status: 'paid',
     notes: [
+      String(args.catatan_lebih_bayar || '').trim(),
       potong ? `${POTONG_PANJANG_LABEL}: ${potong}` : '',
       bonus ? 'Bonus Free Cover Hanger (pembelian pertama) - harga normal, diskon Rp35.000 diisi admin' : '',
     ].filter(Boolean).join(' - '),
@@ -212,10 +216,20 @@ export async function runClosing(
   const ungrounded = findUngroundedClosingData(args, ctx.customerText || '', adaGambarLain);
   if (ungrounded.length) return { isError: true, text: ungroundedMessage(ungrounded) };
   const nomor = normalizePhone(args.nomor);
-  const nominal = Math.round(Number(args.nominal) || 0);
+  const transfer = Math.round(Number(args.nominal) || 0);
   const inboxId = String(args.inbox_id || '').trim();
-  if (!nomor || nominal <= 0 || !inboxId) {
+  if (!nomor || transfer <= 0 || !inboxId) {
     return { isError: true, text: 'nomor, nominal (>0), dan inbox_id wajib diisi.' };
+  }
+  // Pagar nominal: nominal bukti harus sama dengan total tagihan, atau lebih bayar kecil (nominal-guard.ts).
+  // Yang dicatat selalu TOTAL TAGIHAN; kelebihan kecil ditulis sebagai catatan untuk admin.
+  const tagihan = totalRekapTerakhir(ctx.chatLines);
+  const verdict = cekNominalBayar(transfer, tagihan);
+  if (!verdict.ok) return { isError: true, text: verdict.text };
+  const nominal = verdict.nominal;
+  if (verdict.lebihBayar > 0) {
+    const catatan = catatanLebihBayar(verdict.lebihBayar, transfer, nominal);
+    args = { ...args, pesanan: `${String(args.pesanan || '').trim()}\n${catatan}`, catatan_lebih_bayar: catatan };
   }
   // Pesanan sama persis (nomor + total) dalam 14 hari = tukar/retur, bukan order baru. Gagal baca = lewati (fail-open).
   try {

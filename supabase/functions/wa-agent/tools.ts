@@ -22,6 +22,7 @@ import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
+import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
   dropRepeatGreeting,
   isRepeatPhoto,
@@ -333,14 +334,15 @@ export const WA_TOOLS: MimoToolDefinition[] = [
     function: {
       name: 'catat_closing',
       description:
-        'Satu langkah closing setelah bukti transfer terbaca dan nominalnya cocok: catat closing, ' +
-        'simpan draft di Perlu Review (bonus cover diputuskan server), lalu kabari admin. ' +
-        'Panggil SEKALI. Jangan dipakai untuk total/penawaran yang belum dibayar.',
+        'Satu langkah closing setelah bukti transfer terbaca dan nominalnya cocok dengan total rekap ' +
+        `(atau lebih bayar paling banyak Rp${TOLERANSI_LEBIH_BAYAR.toLocaleString('id-ID')}; server mencatat total rekap dan menandai lebih bayar): ` +
+        'catat closing, simpan draft di Perlu Review (bonus cover diputuskan server), lalu kabari admin. ' +
+        'Panggil SEKALI. Jangan dipakai untuk total/penawaran yang belum dibayar, kurang bayar, atau lebih bayar di atas batas (teruskan_admin).',
       parameters: {
         type: 'object',
         properties: {
           nomor: { type: 'string', description: 'Nomor HP customer yang mengirim bukti' },
-          nominal: { type: 'integer', minimum: 1000, description: 'Nominal transfer yang terbaca dari bukti' },
+          nominal: { type: 'integer', minimum: 1000, description: 'Nominal transfer yang terbaca dari bukti, APA ADANYA (jangan diganti total pesanan)' },
           inbox_id: { type: 'string', description: 'id pesan yang memuat foto bukti transfer' },
           items: {
             type: 'array',
@@ -1194,7 +1196,9 @@ export async function executeTool(
         if (!adaFotoBukti(ctx.proofs?.mediaIds, resolveProofInboxId(args, ctx.proofs).inbox_id)) {
           return { isError: true, text: PESAN_TANPA_FOTO };
         }
-        return await runClosing(resolveProofInboxId(args, ctx.proofs), ctx, {
+        // Rekap yang baru dikirim di run ini (alur "bukti duluan") belum ada di chatLines: ikutkan dari outbox
+        // supaya pagar nominal membandingkan dengan rekap TERBARU.
+        return await runClosing(resolveProofInboxId(args, ctx.proofs), { ...ctx, chatLines: [...(ctx.chatLines || []), ...ctx.outbox.map((o) => o.pesan)] }, {
           opsFetch,
           adminWa: ADMIN_WA,
           decideBonus,

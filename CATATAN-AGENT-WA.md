@@ -335,3 +335,14 @@ Rencana besar: agent belajar dari kesalahannya lewat usulan pelajaran yang diset
 - Fail-open: kalau katalog gagal diambil, entry tetap disimpan seperti dulu. Cron website (`samaqu/src/lib/restock-waitlist.ts`, commit 053c5dcd) juga menganggap warna yang tidak ada = stok 0.
 - Kalau lolos, nama produk diisi dari katalog (`product_name`), bukan teks model. Tes: `npx tsx scripts/test-restock.mts`.
 - Commit e3aeee4, deploy wa-agent v166 (10 Des 2026 07:34 UTC). Rollback: `git checkout d77bc66 -- supabase/functions/wa-agent`, deploy ulang, lalu `git checkout HEAD -- supabase/functions/wa-agent`.
+
+## Toleransi lebih bayar + pagar nominal di catat_closing (12 Des 2026)
+
+- Kasus: customer transfer Rp422.500 untuk tagihan Rp422.200 (lebih Rp300). Aturan lama: nominal beda apa pun = eskalasi, tanpa closing, jadi omset AI dan closing tidak tercatat.
+- Aturan baru: lebih bayar sampai Rp1.000 = closing tetap dicatat dengan nominal = TOTAL TAGIHAN + catatan "lebih bayar RpX" (ke rincian pesanan closing, catatan draft, dan WA rekap admin; admin yang memutuskan refund). Lebih bayar di atas Rp1.000 atau kurang bayar berapa pun = ditolak, model harus teruskan_admin.
+- Kode: `wa-agent/nominal-guard.ts` (modul murni; batas = satu konstanta `TOLERANSI_LEBIH_BAYAR`), dipanggil di `closing.ts` (`runClosing`) setelah validasi nomor/nominal dan SEBELUM menulis apa pun. Total tagihan dibaca dari rekap terakhir bot di chat (`chatLines` + rekap yang baru dikirim di run itu dari `outbox`). Rekap/total tidak terbaca = fail-open (tidak menolak).
+- `nominal` yang dikirim model tetap angka di bukti apa adanya; server yang menggantinya dengan total tagihan. Kalau model mengirim total (bukan angka bukti), kelebihan tidak terdeteksi dan tidak ada catatan.
+- Persona: `_shared/wa/persona.md` (langkah 7 + contoh) sudah diubah di file. PERSONA PRODUKSI ada di DB (`ai_settings.behavior.systemInstructions`, aturan ringkas, teksnya beda dari file): perlu penggantian sempit + rollback seperti skrip di `supabase/rollback/`, JANGAN `sync-wa-knowledge.mjs`. Sebelum itu dipasang, persona DB masih menyuruh eskalasi untuk nominal beda berapa pun, jadi toleransi baru belum berlaku di bot.
+- Eskalasi alasan baku: `ALASAN_NOMINAL_BEDA` ("nominal bukti transfer beda dengan total pesanan"); samaqu menampilkan eskalasi open/claimed dengan alasan itu (dan mirip) di menu Perlu Review.
+- Tes: `npx tsx scripts/test-nominal-guard.mts` (unit + `runClosing` dengan dependensi palsu).
+- Berlaku di bot setelah edge function `wa-agent` di-deploy (belum dilakukan saat catatan ini ditulis).
