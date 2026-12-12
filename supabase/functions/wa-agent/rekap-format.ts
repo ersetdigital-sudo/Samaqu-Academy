@@ -147,6 +147,6 @@ export function buildRekap(input: RekapInput): RekapOutput {
   blocks.push(ongkir);
   blocks.push(`Total: ${rupiah(subtotal - potongan + bayar)}`);
   if (input.rekening?.length) blocks.push(['Pembayaran via transfer:', ...input.rekening].join('\n'));
-  blocks.push('Kalau sudah transfer, kirim buktinya di sini ya.');
+  blocks.push('Kalau sudah transfer, kirim bukti transfernya di sini ya.');
   return { final: true, customerText: blocks.join('\n\n') };
 }

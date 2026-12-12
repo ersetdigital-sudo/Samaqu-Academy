@@ -82,7 +82,7 @@ test('invoice: format skill, diskon partai masuk total, rekening dan permintaan 
   // 7.180.000 + 35.000 - 1.082.250 + 0 (ongkir gratis)
   assert.match(t, /Total: Rp6\.132\.750/);
   assert.match(t, /Pembayaran via transfer:\nBank BSI 7153280058\na\.n\. Ardo Babus Abdullah/);
-  assert.match(t, /Kalau sudah transfer, kirim buktinya di sini ya\.$/);
+  assert.match(t, /Kalau sudah transfer, kirim bukti transfernya di sini ya\.$/);
   assert.doesNotMatch(t, /\bkami\b|Kakak|\bKak\b|hemat|Sudah benar semua/i);
   assert.doesNotMatch(t, /GRATIS/); // huruf besar semua = format lama; yang benar "Gratis"
 });
