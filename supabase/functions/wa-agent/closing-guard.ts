@@ -117,15 +117,20 @@ export const PESAN_TANPA_FOTO =
 export const adaFotoBukti = (mediaIds: Set<string> | undefined, inboxId: unknown): boolean =>
   Boolean(mediaIds?.has(String(inboxId ?? '').trim()));
 
+/** Kalimat konfirmasi pembayaran versi baru (12 Des 2026): "Alhamdulillah, pembayarannya sudah masuk Ka." */
+const KONFIRMASI_MASUK = /pembayaran\w*[^\n]{0,40}?(sudah|sdh)\s+masuk/i;
+
 export const mengakuTerimaBukti = (pesan: unknown): boolean =>
-  /bukti\s+(transfer|pembayaran|ongkir)[^\n]{0,70}?(sudah|sdh|saya)\s+(kami\s+|saya\s+)?terima/i.test(String(pesan ?? ''));
+  /bukti\s+(transfer|pembayaran|ongkir)[^\n]{0,70}?(sudah|sdh|saya)\s+(kami\s+|saya\s+)?terima/i.test(String(pesan ?? '')) ||
+  KONFIRMASI_MASUK.test(String(pesan ?? ''));
 
 /**
  * Pengaman 3 Des 2026: sesudah ucapan penutup, "Oke kak" lalu "Di tunggu pesanan ya kak" dibalas ucapan serupa dua kali.
  * Balasan yang isinya HANYA kata iya/tunggu sesudah ucapan penutup tidak perlu dijawab. Pertanyaan apa pun tetap dibalas.
  */
 const KATA_IYA = new Set('oke ok okey okay oka baik siap sip ya iya yaa kak ka kakak di tunggu ditunggu pesanan pesanannya nya'.split(' '));
-const UCAPAN_PENUTUP = /sudah\s+(kami\s+|saya\s+)?terima|resinya[^.?\n]{0,30}kami kabari|pesanannya[^.?\n]{0,20}kami (siapkan|proses)/i;
+const UCAPAN_PENUTUP =
+  /sudah\s+(kami\s+|saya\s+)?terima|pembayaran\w*[^\n]{0,40}?(sudah|sdh)\s+masuk|resinya[^.?\n]{0,30}kami kabari|pesanannya[^.?\n]{0,20}kami (siapkan|proses)/i;
 
 export function iyaSesudahPenutup(item: {
   message?: unknown;
@@ -154,7 +159,7 @@ export function ungroundedMessage(problems: string[]): string {
   ].filter(Boolean).join(' dan ');
   return (
     `Data closing belum bisa dicatat: ${problems.join('; ')}. ` +
-    'Closing BELUM tercatat, jadi JANGAN menulis "sudah kami terima", "sudah diterima", "kami proses", ' +
+    'Closing BELUM tercatat, jadi JANGAN menulis "sudah kami terima", "sudah diterima", "pembayarannya sudah masuk", "kami proses", ' +
     'atau kalimat sejenis. Jangan menebak atau mengisi dari ingatan. ' +
     `Balas customer hanya dengan pertanyaan untuk data yang kurang itu${contoh ? `, mis. ${contoh}` : ''}. ` +
     '(Kalau customer sudah menulisnya di "Konteks sebelumnya", pakai persis tulisannya.) ' +

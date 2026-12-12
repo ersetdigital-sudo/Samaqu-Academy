@@ -70,8 +70,8 @@ export function hasMedia(row: InboxRow): boolean {
  * produk ikut tertandai.
  */
 const ASKED_TO_PAY = /\b(bsi|bca|bri|bni|mandiri|cimb|permata)\b[\s:.\-]*(no\.?\s*rek\w*\.?\s*)?\d{7,}/i;
-/** Balasan bot yang mengakui menerima bukti: "Bukti transfer Rp… sudah kami terima", "Pembayaran … sudah kami terima". */
-const ACKED_PROOF = /(bukti\s+(transfer|pembayaran)[^\n]{0,70}?terima|pembayaran[^\n]{0,50}?sudah[^\n]{0,20}?terima)/i;
+/** Balasan bot yang mengakui menerima bukti: "Bukti transfer Rp… sudah kami terima", "Pembayaran … sudah kami terima", "Pembayarannya sudah masuk". */
+const ACKED_PROOF = /(bukti\s+(transfer|pembayaran)[^\n]{0,70}?terima|pembayaran[^\n]{0,50}?sudah[^\n]{0,20}?terima|pembayaran\w*[^\n]{0,40}?(sudah|sdh)\s+masuk)/i;
 
 /**
  * Isyarat bayar dari CUSTOMER di sekitar gambar (kasus 26 Nov 2026: bukti dikirim sebelum bot pernah mengirim

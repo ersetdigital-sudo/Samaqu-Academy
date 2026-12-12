@@ -56,7 +56,7 @@ export function cekNominalBayar(
     text:
       `Nominal bukti ${rp(transfer)} ${keadaan}. Closing BELUM dicatat dan jangan panggil catat_closing lagi untuk bukti ini. ` +
       `Panggil teruskan_admin (alasan: "${ALASAN_NOMINAL_BEDA}"; sebut nominal bukti dan total tagihan), lalu balas customer ` +
-      '"Baik Ka, saya catat ya. Admin kami akan bantu cek." Jangan bilang pembayaran sudah diterima.',
+      '"Baik Ka, saya catat ya. Admin SAMAQU akan bantu cek." Jangan bilang pembayaran sudah diterima.',
   };
 }
 

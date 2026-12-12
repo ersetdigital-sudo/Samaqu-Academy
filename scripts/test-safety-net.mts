@@ -80,6 +80,11 @@ test('10. balasan atas gambar menyebut "bukti transfer ... sudah kami terima" =>
   assert.equal(hasil.length, 1);
   assert.match(hasil[0].basis, /mengakui/);
 });
+test('10b. balasan atas gambar "Alhamdulillah, pembayarannya sudah masuk Ka" (kalimat baru) => 1, dasar "mengakui"', () => {
+  const hasil = cari([gambar(30, 'Alhamdulillah, pembayarannya sudah masuk Ka. Makasih ya sudah belanja di SAMAQU.')]);
+  assert.equal(hasil.length, 1);
+  assert.match(hasil[0].basis, /mengakui/);
+});
 test('11. foto produk tanpa konteks bayar dan tanpa isyarat => 0', () => {
   assert.equal(cari([gambar(40, 'Untuk TB 168 BB 50 paling pas size S Ka.')]).length, 0);
 });

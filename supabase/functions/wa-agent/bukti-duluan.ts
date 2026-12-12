@@ -15,6 +15,6 @@
 export const ATURAN_BUKTI_DULUAN =
   'ATURAN BUKTI DULUAN: lampiran gambar di "Konteks sebelumnya" yang dikirim SESUDAH harga atau total disebut, atau yang disusul kata "udah", "sudah tf", "sudah transfer", "sudah bayar", hampir pasti BUKTI TRANSFER (foto produk biasanya dikirim sebelum harga dibahas). ' +
   'Kalau customer menulis "udah"/"sudah" dan ada lampiran gambar di riwayat: JANGAN kirim nomor rekening dan JANGAN minta bukti lagi. ' +
-  'Kalau rekap sudah disetujui dan data lengkap, panggil catat_closing dengan inbox_id lampiran itu dan nominal sesuai total pada rekap kami. ' +
-  'Kalau ada data yang kurang (mis. kode pos), tanya data itu saja (jangan menulis "sudah kami terima" sebelum catat_closing berhasil). ' +
+  'Kalau rekap sudah disetujui dan data lengkap, panggil catat_closing dengan inbox_id lampiran itu dan nominal sesuai total pada rekap tadi. ' +
+  'Kalau ada data yang kurang (mis. kode pos), tanya data itu saja (jangan menulis "sudah saya terima" atau "pembayarannya sudah masuk" sebelum catat_closing berhasil). ' +
   'Kalau ragu apakah lampiran itu bukti, tanya sekali: "Ka, foto yang tadi bukti transfernya ya?" sebelum mengirim nomor rekening.';
