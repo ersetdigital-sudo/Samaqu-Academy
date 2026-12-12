@@ -899,7 +899,7 @@ function buildServer(): McpServer {
     {
       title: 'Produk terlaris',
       description:
-        'Urutan produk paling laku dari penjualan asli (jumlah pcs, ukuran paling laku, ukuran yang masih ready). ' +
+        'Urutan produk paling laku dari penjualan asli (jumlah pcs, ukuran paling laku, ukuran yang masih ada). ' +
         'Pakai saat ditanya best seller / paling laku / rekomendasi. Angka penjualan untuk admin, jangan disebut ke customer.',
       inputSchema: {
         kategori: z.string().optional().describe('Opsional: Thobe, Kandora, Koko, Vest, Kabak'),

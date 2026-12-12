@@ -10,7 +10,7 @@ const dm = { product_id: 'thobe-deep-maroon-jiharkah', color: 'default', quantit
 const kasus = findStockShortages([{ ...dm, size: 'M' }, { ...bw, size: 'M' }], variants);
 assert.equal(kasus.length, 1);
 assert.deepEqual(kasus[0].ready, ['XS', 'S']);
-assert.match(stockShortageText(kasus), /Broken White Jiharkah size M: HABIS\. Size yang ready: XS, S/);
+assert.match(stockShortageText(kasus), /Broken White Jiharkah size M: HABIS\. Size yang masih ada: XS, S/);
 assert.equal(findStockShortages([{ ...bw, size: 'S' }], variants).length, 0);
 assert.equal(findStockShortages([{ ...bw, size: 'S', quantity: 3 }], variants)[0].stock, 2);
 assert.equal(findStockShortages([{ ...bw, size: 'S' }, { ...bw, size: 'S' }, { ...bw, size: 'S' }], variants).length, 1);

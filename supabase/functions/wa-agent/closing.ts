@@ -7,7 +7,7 @@ import {
   POTONG_PANJANG_LABEL,
 } from '../_shared/wa/closing-core.mjs';
 import { coverForCategory } from './cover-stock.ts';
-import { findRecentSameOrder, findUngroundedClosingData, sameOrderMessage, ungroundedMessage } from './closing-guard.ts';
+import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
 
@@ -132,6 +132,7 @@ export async function saveDraft(
     discount: partai.diskon,
     payment_status: 'paid',
     notes: [
+      String(args.catatan_dobel || '').trim(),
       String(args.catatan_lebih_bayar || '').trim(),
       catatanPartai(partai),
       partaiTakTerbaca ? 'Diskon partai tidak terbaca otomatis: cek jumlah pcs (20+ = 15%, 100+ = 25%) sebelum menyetujui' : '',
@@ -156,7 +157,7 @@ export async function saveDraft(
         source_inbox_id: String(args.inbox_id || '').trim() || null,
         payload,
         proof_url: proofUrl,
-        ai_note: 'Draft dari chat WA',
+        ai_note: args.catatan_dobel ? `Draft dari chat WA - ${String(args.catatan_dobel).trim()}` : 'Draft dari chat WA',
       }),
     });
     return { result: saved?.duplicate ? 'duplicate' : 'saved', bonus: bonusAkhir };
@@ -257,13 +258,18 @@ export async function runClosing(
     const catatan = catatanLebihBayar(verdict.lebihBayar, transfer, nominal);
     args = { ...args, pesanan: `${String(args.pesanan || '').trim()}\n${catatan}`, catatan_lebih_bayar: catatan };
   }
-  // Pesanan sama persis (nomor + total) dalam 14 hari = tukar/retur, bukan order baru. Gagal baca = lewati (fail-open).
+  // Pesanan sama persis (nomor + total) dalam 14 hari = mungkin tukar/retur. Closing TETAP dibuat sebagai draft di
+  // Perlu Review dengan tanda kemungkinan dobel + nomor pesanan lama, supaya order baru tidak hilang. Gagal baca = lewati.
+  let dobel: any = null;
   try {
     const json = await deps.opsFetch(`/api/ops/orders?search=${encodeURIComponent(nomor)}&limit=50`);
-    const sama = findRecentSameOrder(json?.orders || [], (v) => normalizePhone(v), nomor, nominal);
-    if (sama) return { isError: true, text: sameOrderMessage(sama) };
+    dobel = findRecentSameOrder(json?.orders || [], (v) => normalizePhone(v), nomor, nominal);
   } catch {
     // riwayat pesanan tidak terbaca: jangan menghalangi closing
+  }
+  if (dobel) {
+    const tanda = catatanDobel(dobel);
+    args = { ...args, pesanan: `${tanda}\n${String(args.pesanan || '').trim()}`, catatan_dobel: tanda };
   }
   if (!ctx.service) return { isError: true, text: 'Database Academy tidak tersedia.' };
   if (!deps.adminWa) return { isError: true, text: 'Nomor admin belum diisi.' };
@@ -349,6 +355,6 @@ export async function runClosing(
     };
   }
   return {
-    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}, admin sudah dikabari: ${nomor} · ${rupiah(nominal)}.`,
+    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}, admin sudah dikabari: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}`,
   };
 }

@@ -8,7 +8,7 @@ const data = { period: { label: 'November 2026' }, modes: { series: { rows: [{ n
 const varianJson = { items: [{ product_name: 'Thobe Navy', series_name: 'Imalah', jenis_kain_name: 'B-01', stock_efektif: { L: 2, XL: 0 } }] };
 const admin = buildBestSellerText({ data, varianJson, denganJumlah: true });
 const bot = buildBestSellerText({ data, varianJson, denganJumlah: false });
-assert.ok(admin.includes('terjual 9 pcs') && admin.includes('ready: L'));
+assert.ok(admin.includes('terjual 9 pcs') && admin.includes('masih ada: L'));
 assert.ok(!bot.includes('terjual') && !admin.includes('123456'));
 assert.ok(buildBestSellerText({ data, varianJson, kategori: 'Koko' }).startsWith('Belum ada data'));
 console.log('OK terlaris');

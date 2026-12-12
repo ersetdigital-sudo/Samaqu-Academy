@@ -189,11 +189,12 @@ export function findRecentSameOrder(orders: any[], normPhone: (v: unknown) => st
   return null;
 }
 
-export function sameOrderMessage(order: any): string {
-  return (
-    `Closing DITAHAN: nomor ini sudah punya pesanan ${order?.order_number || ''} dengan total yang sama persis dalam ${DUP_ORDER_DAYS} hari terakhir. ` +
-    'Kemungkinan besar ini proses tukar/retur atau balasan atas pesan admin, BUKAN order baru. ' +
-    'Jangan catat closing, jangan buat rekap baru, dan jangan menulis "bukti sudah diterima". ' +
-    'Panggil teruskan_admin berisi ringkasan chat + nomor pesanan itu, lalu balas customer singkat bahwa admin yang melanjutkan.'
-  );
+/** Tanda untuk admin di draft Perlu Review (dulu closing ditolak dan hanya dieskalasi, jadi pesanan baru ikut hilang: 12 Des 2026). */
+export function catatanDobel(order: any): string {
+  return `KEMUNGKINAN DOBEL: nomor ini sudah punya pesanan ${order?.order_number || ''} dengan total yang sama persis dalam ${DUP_ORDER_DAYS} hari terakhir. Bisa tukar/retur atau order ganda: cek dulu sebelum disetujui.`;
+}
+
+/** Tambahan hasil tool untuk model kalau draft dibuat dengan tanda dobel. */
+export function dobelReplyHint(order: any): string {
+  return ` Draft diberi tanda KEMUNGKINAN DOBEL dengan pesanan ${order?.order_number || ''}; admin yang memastikan. Jangan bilang pesanan sudah diproses: sampaikan singkat bahwa bukti sudah diterima dan admin yang mengecek.`;
 }

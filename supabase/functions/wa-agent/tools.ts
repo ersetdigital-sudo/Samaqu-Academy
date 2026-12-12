@@ -562,7 +562,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
     function: {
       name: 'daftar_tunggu',
       description:
-        'Catat customer yang minta DIKABARI saat barang ready lagi (stok size itu habis). Nama opsional. ' +
+        'Catat customer yang minta DIKABARI saat barang tersedia lagi (stok size itu habis). Nama opsional. ' +
         'Panggil setelah barang, warna, dan size jelas; product_id dari cari_produk.',
       parameters: {
         type: 'object',

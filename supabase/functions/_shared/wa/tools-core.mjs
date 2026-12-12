@@ -362,7 +362,7 @@ export function buildBestSellerText({ data, varianJson, kategori, limit, denganJ
       `${i + 1}. ${nama}${row.series ? ` (${row.series})` : ""}${row.kain ? ` — kain ${row.kain}` : ""}`,
       denganJumlah ? ` — terjual ${row.units} pcs` : "",
       laku.length ? ` — ukuran paling laku: ${laku.join(", ")}` : "",
-      varian.length ? (ready.length ? ` — ready: ${ready.join(", ")}` : " — STOK HABIS") : " — stok: cek cari_produk",
+      varian.length ? (ready.length ? ` — masih ada: ${ready.join(", ")}` : " — STOK HABIS") : " — stok: cek cari_produk",
     ].join("");
   });
   return [
