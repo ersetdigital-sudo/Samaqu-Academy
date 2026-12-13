@@ -7,7 +7,7 @@ import {
   POTONG_PANJANG_LABEL,
 } from '../_shared/wa/closing-core.mjs';
 import { coverForCategory } from './cover-stock.ts';
-import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, ungroundedMessage } from './closing-guard.ts';
+import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
 
@@ -134,6 +134,7 @@ export async function saveDraft(
     notes: [
       String(args.catatan_dobel || '').trim(),
       String(args.catatan_lebih_bayar || '').trim(),
+      String(args.catatan_kodepos || '').trim(),
       catatanPartai(partai),
       partaiTakTerbaca ? 'Diskon partai tidak terbaca otomatis: cek jumlah pcs (20+ = 15%, 100+ = 25%) sebelum menyetujui' : '',
       potong ? `${POTONG_PANJANG_LABEL}: ${potong}` : '',
@@ -240,7 +241,15 @@ export async function runClosing(
   // Kode pos dan nama harus tulisan customer, bukan tebakan model (lihat closing-guard.ts).
   // Screenshot alamat (gambar selain bukti) tidak terbaca sebagai teks: kalau ada, nama/kode pos dari gambar itu lolos (1 Des 2026).
   const adaGambarLain = [...(ctx.proofs?.mediaIds || [])].some((id) => id !== String(args.inbox_id || '').trim());
-  const ungrounded = findUngroundedClosingData(args, ctx.customerText || '', adaGambarLain);
+  let teksCustomer = ctx.customerText || '';
+  const dicari = await lengkapiKodePos(args, teksCustomer, adaGambarLain, async (city, district, village) =>
+    (await deps.opsFetch(`/api/ops/wilayah?${new URLSearchParams({ city, district, village })}`))?.postal_codes);
+  if (dicari) {
+    const catatan = `Kode pos ${dicari.kodePos} hasil cari dari kelurahan (bukan dari customer), mohon dicek`;
+    teksCustomer = dicari.customerText;
+    args = { ...args, kode_pos: dicari.kodePos, pesanan: `${catatan}\n${String(args.pesanan || '').trim()}`, catatan_kodepos: catatan };
+  }
+  const ungrounded = findUngroundedClosingData(args, teksCustomer, adaGambarLain);
   if (ungrounded.length) return { isError: true, text: ungroundedMessage(ungrounded) };
   const nomor = normalizePhone(args.nomor);
   const transfer = Math.round(Number(args.nominal) || 0);

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {
   customerTextFrom,
   findUngroundedClosingData,
+  lengkapiKodePos,
   ungroundedMessage,
 } from '../supabase/functions/wa-agent/closing-guard.ts';
 
@@ -84,6 +85,31 @@ test('10b. pesan galat melarang "sudah diterima" dan memberi kalimat contoh sesu
   assert.doesNotMatch(nama, /kode posnya berapa/);
   const dua = ungroundedMessage(findUngroundedClosingData({ nama: '-', kode_pos: '99999' }, ALAMAT));
   assert.match(dua, /kode posnya berapa.*dan.*nama penerima paketnya siapa/);
+});
+
+// ── kode pos dicari dari kelurahan (13 Des 2026) ──
+const RIKA = 'Rika Nur Listina\nMulyoharjo, Jepara. kode pos ngga tau';
+const ARGS = { nama: 'Rika', kode_pos: 'tidak tahu', kelurahan: 'Desa Mulyoharjo', kecamatan: 'Jepara', kota: 'Jepara' };
+const satu = async () => ['59431'];
+test('K1. tidak tahu kode pos + kelurahan ditulis customer => dicarikan dan lolos pagar', async () => {
+  const r = await lengkapiKodePos(ARGS, RIKA, false, satu);
+  assert.equal(r?.kodePos, '59431');
+  assert.deepEqual(findUngroundedClosingData({ ...ARGS, kode_pos: r!.kodePos }, r!.customerText), []);
+});
+test('K2. kelurahan karangan model (tidak ditulis customer) => tidak dicarikan', async () => {
+  assert.equal(await lengkapiKodePos({ ...ARGS, kelurahan: 'Bandengan' }, RIKA, false, satu), null);
+  assert.equal(await lengkapiKodePos({ ...ARGS, kelurahan: '' }, RIKA, false, satu), null);
+});
+test('K3. hasil ambigu, kosong, atau gagal => tidak dicarikan', async () => {
+  for (const cari of [async () => ['59431', '59432'], async () => [], async () => undefined, async () => { throw new Error('mati'); }]) {
+    assert.equal(await lengkapiKodePos(ARGS, RIKA, false, cari), null);
+  }
+});
+test('K4. kode pos tulisan customer tidak ditimpa', async () => {
+  assert.equal(await lengkapiKodePos({ ...ARGS, kode_pos: '59419' }, `${RIKA} 59419`, false, satu), null);
+});
+test('K5. teks customer kosong tetap kosong (fail-open tidak berubah)', async () => {
+  assert.equal((await lengkapiKodePos(ARGS, '', false, satu))?.customerText, '');
 });
 
 // ── fail-open ──

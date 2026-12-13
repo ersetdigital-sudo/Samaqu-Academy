@@ -147,6 +147,37 @@ export function iyaSesudahPenutup(item: {
   return !balasan.includes('?') && UCAPAN_PENUTUP.test(balasan);
 }
 
+/**
+ * Customer tidak tahu kode posnya: cari dari kelurahan (13 Des 2026). null = biarkan pagar bekerja seperti biasa.
+ * Syarat: kelurahan memang ditulis customer DAN hasil carinya tepat SATU kode pos.
+ */
+export async function lengkapiKodePos(
+  args: Record<string, any>,
+  customerText: string,
+  adaGambarLain: boolean,
+  cari: (city: string, district: string, village: string) => Promise<unknown>,
+): Promise<{ kodePos: string; customerText: string } | null> {
+  const text = String(customerText || '');
+  const model = String(args?.kode_pos ?? '').trim();
+  if (/^\d{5}$/.test(model) && (adaGambarLain || !text.trim() || new RegExp(`(?<!\\d)${model}(?!\\d)`).test(text))) return null;
+
+  const kelurahan = String(args?.kelurahan ?? '').trim();
+  const kata = normalisasi(kelurahan.replace(/^(desa|kelurahan|kel\.?|ds\.?)\s+/i, '')).replace(/\//g, ' ').split(' ').filter(Boolean);
+  if (!kata.length) return null;
+  // Gambar (screenshot alamat) tidak terbaca sebagai teks, jadi kelurahan dari gambar ikut sah.
+  if (text.trim() && !adaGambarLain && !new RegExp(`\\b${kata.join('\\s*')}\\b`).test(normalisasi(text))) return null;
+
+  try {
+    const hasil = await cari(String(args.kota || ''), String(args.kecamatan || ''), kelurahan);
+    if (!Array.isArray(hasil) || hasil.length !== 1 || !/^\d{5}$/.test(String(hasil[0]))) return null;
+    const kodePos = String(hasil[0]);
+    // Teks kosong tetap kosong (fail-open); selain itu kode hasil cari dianggap sah oleh pagar.
+    return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text };
+  } catch {
+    return null;
+  }
+}
+
 /** Kalimat galat untuk model. */
 export function ungroundedMessage(problems: string[]): string {
   // Kalimat contoh mengikuti data yang kurang. Model cenderung meniru contoh, jadi contoh inilah
@@ -163,7 +194,7 @@ export function ungroundedMessage(problems: string[]): string {
     'atau kalimat sejenis. Jangan menebak atau mengisi dari ingatan. ' +
     `Balas customer hanya dengan pertanyaan untuk data yang kurang itu${contoh ? `, mis. ${contoh}` : ''}. ` +
     '(Kalau customer sudah menulisnya di "Konteks sebelumnya", pakai persis tulisannya.) ' +
-    'Kalau customer menjawab tidak tahu atau tidak mau memberi kode pos, JANGAN mengisi tebakan dan JANGAN diam: panggil teruskan_admin berisi data pesanan + alamat lengkap + inbox_id bukti, lalu balas customer bahwa admin akan melengkapi kode posnya. ' +
+    'Kalau customer menjawab tidak tahu kode posnya, panggil catat_closing lagi dengan kode_pos "tidak tahu" dan kelurahan diisi (server mencarikan kode posnya). Kalau masih ditolak soal kode pos, atau customer tidak mau memberi, JANGAN mengisi tebakan dan JANGAN diam: panggil teruskan_admin berisi data pesanan + alamat lengkap + inbox_id bukti, lalu balas customer bahwa admin akan melengkapi kode posnya. ' +
     'Setelah customer menjawab, panggil catat_closing lagi, dan baru setelah berhasil balas bahwa bukti sudah diterima.'
   );
 }

@@ -378,7 +378,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
           kecamatan: { type: 'string', description: 'Kecamatan' },
           kota: { type: 'string', description: 'Kota/kabupaten' },
           provinsi: { type: 'string', description: 'Provinsi' },
-          kode_pos: { type: 'string', description: 'Kode pos' },
+          kode_pos: { type: 'string', description: 'Kode pos dari customer. Kalau customer tidak tahu, isi "tidak tahu" dan WAJIB isi kelurahan (server mencarikan).' },
           pesanan: { type: 'string', description: 'Rincian pesanan; tiap baris WAJIB memuat nominal dari tool, mis. "Thobe Mint Karim size S x1 - Rp374.000". Salin baris Bonus dari rekap kalau ada.' },
           kurir: { type: 'string', description: 'Kurir, mis. J&T EZ' },
           ongkir: { type: 'integer', description: 'Ongkir yang dibayar customer (setelah promo ongkir kalau ada)' },
