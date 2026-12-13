@@ -705,7 +705,7 @@ async function isFirstPurchase(nomor: string): Promise<boolean | null> {
  * Bonus cover + hanger: hanya kalau produknya dapat cover, stok cover itu > 0, DAN customer
  * baru. Ragu (data tidak terbaca) = tidak ada bonus; lebih aman daripada menjanjikan.
  */
-async function decideBonus(covers: Set<string>, nomor: string): Promise<{ cover: string | null; reason: string }> {
+export async function decideBonus(covers: Set<string>, nomor: string): Promise<{ cover: string | null; reason: string }> {
   if (!covers.size) return { cover: null, reason: 'produk tidak termasuk promo cover' };
   // Saklar "Free Cover Hanger (khusus bot)" di menu Promo: mati / di luar tanggal = tanpa bonus. Tidak terbaca = perilaku lama (lanjut).
   const promoStatus = await readPromoStatus(opsFetch);

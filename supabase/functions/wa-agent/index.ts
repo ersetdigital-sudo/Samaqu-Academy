@@ -16,7 +16,9 @@ import {
   type ToolChatMessage,
 } from '../_shared/mimo-tools.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
-import { executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
+import { ADMIN_WA, decideBonus, executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
+import { runClosing } from './closing.ts';
+import { adminDariProxy } from './admin-auth.ts';
 import { bonusStockContext } from './cover-stock.ts';
 import { promoStatusContext, readPromoStatus } from './promo-status.ts';
 import { normalizePhone } from '../_shared/wa/closing-core.mjs';
@@ -551,8 +553,30 @@ async function finishRun(
   await recordRunExtras(service as unknown as ExtrasClient, id, entry.mode, entry.inboxIds, entry.toolCalls);
 }
 
+async function closingAdmin(req: Request) {
+  const email = adminDariProxy(req.headers, Deno.env.get('WA_ADMIN_PROXY_SECRET') || '');
+  if (!email) return json({ ok: false, error: 'Tidak berwenang.' }, 401);
+  try {
+    const body = await req.json();
+    const result = await runClosing(
+      body?.args || {},
+      { dry: body?.dry === true, service: serviceClient() },
+      { opsFetch, adminWa: ADMIN_WA, decideBonus, rupiah: (v) => 'Rp' + Number(v || 0).toLocaleString('id-ID') },
+    );
+    console.log('[WA-AGENT] closing oleh admin:', email, result.isError ? 'ditolak' : 'ok');
+    return json({ ok: !result.isError, text: result.text });
+  } catch (error) {
+    console.error('[WA-AGENT] closing admin gagal:', error);
+    return json({ ok: false, text: 'Closing gagal diproses. Cek Perlu Review sebelum mengulang.' }, 500);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return json({ ok: true });
+
+  // Closing atas perintah admin dari Asisten panel: prosesnya sama dengan bot (`runClosing`), tanpa teks chat,
+  // sehingga pagar kode pos/nama dan pagar nominal dilewati karena admin sudah melihat dan menyetujui isinya.
+  if (req.method === 'POST' && req.headers.has('x-samaqu-proxy')) return await closingAdmin(req);
 
   if (!secretOk(req)) return json({ ok: false, error: 'Tidak berwenang.' }, 401);
 
