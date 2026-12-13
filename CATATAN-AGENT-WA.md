@@ -360,4 +360,4 @@ Rencana besar: agent belajar dari kesalahannya lewat usulan pelajaran yang diset
 - Gagal baca (jaringan, timeout 4 detik, respons tidak sesuai bentuk) = `null` = jadwal LAMA: `isWaOnline()` (16.30-07.30, Minggu penuh) + `adminHoursWindows` (07.30-16.40). Mode bot (`wa_bot_control`) dicek SEBELUM jadwal, handover admin tidak disentuh, mode dry/test tidak memanggil API jadwal.
 - Aturan dan UI-nya ada di samaqu (catatan fitur ops, bagian jadwal bot). Tes: `npx tsx scripts/test-bot-schedule.mts`. Rollback: deploy ulang wa-agent dari commit sebelumnya (`git checkout 5fef4ab -- supabase/functions/wa-agent` lalu deploy, lalu `git checkout HEAD -- supabase/functions/wa-agent`).
 ## 13 Des 2026: kode pos dicari dari kelurahan (48551e8, wa-agent v175)
-Detail dan rollback: catatan SAMAQU bagian 51. Butuh deploy website samaqu 468d8fd4 (tertahan: akun Vercel diblokir) supaya pencarian tingkat kelurahan aktif.
+Detail dan rollback: catatan SAMAQU bagian 51. Website samaqu 468d8fd4 sudah live, pencarian tingkat kelurahan aktif.
