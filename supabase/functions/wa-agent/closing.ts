@@ -6,7 +6,7 @@ import {
   normalizePhone,
   POTONG_PANJANG_LABEL,
 } from '../_shared/wa/closing-core.mjs';
-import { coverForCategory } from './cover-stock.ts';
+import { COVER_KOKO, COVER_THOBE, coverForCategory } from './cover-stock.ts';
 import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
@@ -52,6 +52,21 @@ export function draftItems(items: any[]) {
     // Tanda ini mencegah draft memberi diskon promo gratis cover pada baris yang customer bayar.
     ...(String(item?.product_id || '').trim() === 'cover-hanger' ? { cover_berbayar: true } : {}),
   }));
+}
+
+/**
+ * Model kadang mengisi warna cover dengan nama produknya ("Cover & Hanger"), yang ditolak draft (14 Des 2026).
+ * Warna di luar dua pilihan asli dibetulkan mengikuti pakaian di pesanan: hanya Koko = cover Koko, selain itu Thobe.
+ */
+export function betulkanWarnaCover(items: any[]) {
+  const id = (item: any) => String(item?.product_id || '').trim();
+  const pakaian = items.filter((item) => id(item) !== 'cover-hanger');
+  const warna = pakaian.length && pakaian.every((item) => id(item).startsWith('koko')) ? COVER_KOKO : COVER_THOBE;
+  return items.map((item) =>
+    id(item) === 'cover-hanger' && ![COVER_THOBE, COVER_KOKO].includes(String(item?.color || ''))
+      ? { ...item, color: warna }
+      : item,
+  );
 }
 
 /** Id yang tidak ada di katalog. Alias "kabak-NN" dipetakan server website, jadi dianggap valid. */
@@ -206,7 +221,8 @@ export async function runClosing(
     return { text: `DRY: closing ${args.nomor} · ${rupiah(args.nominal)} tidak disimpan/dikirim.` };
   }
   const missing = missingClosingFields(args);
-  const items = Array.isArray(args.items) ? args.items : [];
+  const items = betulkanWarnaCover(Array.isArray(args.items) ? args.items : []);
+  args = { ...args, items };
   if (!items.length) missing.push('items (product_id dari cari_produk)');
   if (missing.length) {
     return {
