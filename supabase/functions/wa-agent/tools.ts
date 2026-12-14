@@ -45,7 +45,7 @@ import {
   squashText,
   type SenderRecent,
 } from './reply-guards.ts';
-import { wrongPrice, type PriceRow } from './price-guard.ts';
+import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
@@ -1488,6 +1488,8 @@ export async function executeTool(
         const kutip = args.kutip === true && Boolean(inboxId);
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
         if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
+        const kepanjangan = daftarHargaKepanjangan(pesan);
+        if (kepanjangan) return { isError: true, text: kepanjangan };
         const hargaSalah = wrongPrice(pesan, ctx.chatLines || [], ctx.priceRows || []);
         if (hargaSalah) return { isError: true, text: hargaSalah };
         // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.

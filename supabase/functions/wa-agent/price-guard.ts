@@ -44,6 +44,19 @@ export function priceTable(rows: PriceRow[]): string {
 
 const has = (text: string, word: string) => new RegExp(`(?<![a-z])${word.toLowerCase()}(?![a-z])`).test(text);
 
+/**
+ * Balasan yang mendaftar harga satu per varian (kasus 14 Des 2026: 12 harga dalam satu pesan) ditolak.
+ * Hanya harga produk (>= Rp200.000) yang dihitung, jadi daftar ongkir lolos; invoice/rekap juga lolos.
+ */
+export function daftarHargaKepanjangan(message: string): string | null {
+  const text = String(message || '');
+  if (/invoice|^\s*total\b|\sx\d+\b/im.test(text)) return null;
+  const harga = [...text.matchAll(/rp\s?(\d{1,3}(?:\.\d{3})+)/gi)].filter((m) => Number(m[1].replace(/\./g, '')) >= 200000);
+  return harga.length > 4
+    ? 'DITOLAK: balasan terlalu panjang, jangan mendaftar harga satu per model. Ringkas jadi rentang per kain (mis. "B-01: Rp359.000 - 374.000"), maksimal 4 harga, lalu SATU pertanyaan pilihan. Harga per model disebut setelah customer memilih.'
+    : null;
+}
+
 /** null = aman. Selain itu kalimat galat untuk model, berisi harga yang benar. `chat` urut lama → baru. */
 export function wrongPrice(message: string, chat: string[], rows: PriceRow[]): string | null {
   const colors = [...new Set(rows.map((r) => r.color))];
