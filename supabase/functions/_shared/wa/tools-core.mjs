@@ -111,7 +111,9 @@ function buildMediaMap(rows, pick, seriesDefault) {
 }
 
 export function buildAcademyPhotoMap(rows) {
-  return buildMediaMap(rows, (d) => d.image, true);
+  // Foto seri = contoh model kerah dengan warna tertentu. Dipakai sebagai "foto produk" membuat warna tanpa foto
+  // terkirim sebagai warna lain (14 Des 2026), jadi tidak lagi jadi default; foto model lewat info_series.
+  return buildMediaMap(rows, (d) => d.image, false);
 }
 
 export function buildAcademyVideoMap(rows) {

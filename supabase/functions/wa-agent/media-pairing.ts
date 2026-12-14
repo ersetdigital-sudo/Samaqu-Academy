@@ -102,6 +102,16 @@ export function productMentions(caption: string): string[][] {
  * Cek pasangan URL foto dan keterangan.
  * Menolak hanya bila URL adalah foto katalog dan SEMUA nama produk di keterangan tidak cocok dengan produk di URL.
  */
+/** Foto contoh model kerah (bukan foto warna) tidak boleh dikirim dengan caption yang menyebut warna. */
+export function fotoContohBerwarna(url: string, caption: string, colors: string[]): string | null {
+  if (!/\/(jiharkah|imron|bayati|nahawand|karim|imalah)\.(jpe?g|png|webp)(\?|$)/i.test(url)) return null;
+  const text = String(caption || '').toLowerCase();
+  const warna = colors.find((c) => c && new RegExp(`(?<![a-z])${c.toLowerCase()}(?![a-z])`).test(text));
+  return warna
+    ? `DITOLAK: foto itu contoh model kerah, BUKAN foto warna ${warna}. Balas TANPA foto dan katakan foto warna itu belum ada.`
+    : null;
+}
+
 export function checkPhotoPairing(url: string, caption: string): PairingResult {
   try {
     const target = String(url || '').trim();

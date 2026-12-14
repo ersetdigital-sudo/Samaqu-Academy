@@ -31,7 +31,7 @@ function rekeningBaris(): string[] {
     : ['Bank BSI 7153280058', 'a.n. Ardo Babus Abdullah'];
 }
 import { readPromoStatus } from './promo-status.ts';
-import { checkPhotoPairing } from './media-pairing.ts';
+import { checkPhotoPairing, fotoContohBerwarna } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
@@ -1296,6 +1296,7 @@ export async function executeTool(
         return {
           text:
             `${text}\n\n` +
+            'Foto ini CONTOH MODEL KERAH saja: jangan sebut warna apa pun di caption dan jangan sajikan sebagai foto warna pesanan. ' +
             'Kirim foto series yang relevan lewat kirim_wa url (maksimal 2 foto), lalu jelaskan bedanya ' +
             'dalam 2-3 kalimat pendek. Jangan mengirim video series (khusus admin).',
         };
@@ -1506,6 +1507,8 @@ export async function executeTool(
         if (mediaUrl) {
           const pairing = checkPhotoPairing(mediaUrl, pesan);
           if (!pairing.ok) return { isError: true, text: pairing.message };
+          const contoh = fotoContohBerwarna(mediaUrl, pesan, (ctx.priceRows || []).map((r) => r.color));
+          if (contoh) return { isError: true, text: contoh };
           const justSent = ctx.outbox.filter((m: any) => normPhone(m.nomor) === nomor).map((m: any) => String(m.url || ''));
           if (isRepeatPhoto(mediaUrl, ctx.recent?.get(nomor), justSent)) {
             return { isError: true, text: 'Foto ini sudah pernah dikirim ke customer ini. Pilih foto model/warna LAIN, atau balas tanpa foto. Jangan menyebut "beberapa model" kalau tidak mengirimnya.' };

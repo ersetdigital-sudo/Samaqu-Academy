@@ -20,7 +20,8 @@ export function priceRows(items: any[]): PriceRow[] {
     const name = String(p?.name || '').trim();
     const price = Number(p?.price) || 0;
     if (!p?.is_published || !series || !price || !category) return [];
-    const color = name.replace(new RegExp(`^${category}\\s+`, 'i'), '').replace(new RegExp(`\\s+\\(?${series}\\)?$`, 'i'), '').trim();
+    // Kode kain di nama ("Abu Silver C-01") dibuang: customer dan bot cuma menyebut warnanya (14 Des 2026).
+    const color = name.replace(new RegExp(`^${category}\\s+`, 'i'), '').replace(new RegExp(`\\s+\\(?${series}\\)?$`, 'i'), '').replace(/\s+[A-Z]-\d{2}$/i, '').trim();
     return color ? [{ category, color, series, kain: String(p?.jenis_kain?.name || p?.kain || '').trim(), price }] : [];
   });
 }
