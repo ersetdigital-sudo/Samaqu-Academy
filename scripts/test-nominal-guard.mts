@@ -33,6 +33,15 @@ if (!atas.ok) assert.match(atas.text, new RegExp(`teruskan_admin.*${ALASAN_NOMIN
 for (const kurang of [422199, 422000, 100000]) assert.equal(cekNominalBayar(kurang, 422200).ok, false);
 const k = cekNominalBayar(422199, 422200);
 if (!k.ok) assert.match(k.text, /KURANG Rp1 /);
+// biaya admin bank ikut terbaca (kasus 19 Des 2026: tagihan 328.400, Nominal 329.000, Total Transaksi 331.500)
+assert.deepEqual(cekNominalBayar(331500, 328400), { ok: true, nominal: 328400, lebihBayar: 600, biayaAdmin: 2500 });
+assert.deepEqual(cekNominalBayar(330900, 328400), { ok: true, nominal: 328400, lebihBayar: 0, biayaAdmin: 2500 });
+assert.deepEqual(cekNominalBayar(334900, 328400), { ok: true, nominal: 328400, lebihBayar: 0, biayaAdmin: 6500 });
+// biaya admin tidak menutup kurang bayar maupun lebih bayar besar
+assert.equal(cekNominalBayar(332000, 328400).ok, false); // 3.600 - 2.500 = 1.100 > batas
+assert.equal(cekNominalBayar(330000, 328400).ok, false); // 1.600 bukan biaya admin yang dikenal dan di atas batas
+assert.equal(cekNominalBayar(327000, 328400).ok, false); // kurang bayar tetap ditolak
+assert.match(catatanLebihBayar(600, 331500, 328400, 2500), /biaya admin bank Rp2\.500/);
 // total tagihan tidak diketahui = tidak menolak (fail-open), nominal apa adanya
 assert.deepEqual(cekNominalBayar(422500, null), { ok: true, nominal: 422500, lebihBayar: 0 });
 // batas bisa diganti lewat argumen

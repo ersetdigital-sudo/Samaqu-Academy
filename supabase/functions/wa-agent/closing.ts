@@ -280,7 +280,7 @@ export async function runClosing(
   if (!verdict.ok) return { isError: true, text: verdict.text };
   const nominal = verdict.nominal;
   if (verdict.lebihBayar > 0) {
-    const catatan = catatanLebihBayar(verdict.lebihBayar, transfer, nominal);
+    const catatan = catatanLebihBayar(verdict.lebihBayar, transfer, nominal, verdict.biayaAdmin);
     args = { ...args, pesanan: `${String(args.pesanan || '').trim()}\n${catatan}`, catatan_lebih_bayar: catatan };
   }
   // Pesanan sama persis (nomor + total) dalam 14 hari = mungkin tukar/retur. Closing TETAP dibuat sebagai draft di
