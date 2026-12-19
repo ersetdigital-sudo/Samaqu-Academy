@@ -38,7 +38,9 @@ import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
   dropRepeatGreeting,
   isRepeatPhoto,
+  LINK_MEDIA_DI_TEKS,
   MAKS_PESAN_PER_RUN,
+  PESAN_LINK_MEDIA_DI_TEKS,
   PESAN_BATAS_PER_RUN,
   PESAN_INBOX_SUDAH_DIBALAS,
   PESAN_SUDAH_SAMA,
@@ -1487,6 +1489,10 @@ export async function executeTool(
         // Kutipan hanya bermakna kalau ada pesan yang dikutip (inbox_id); tanpa itu diabaikan.
         const kutip = args.kutip === true && Boolean(inboxId);
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
+        // Link foto/video di dalam teks = salah pakai alat: customer hanya menerima link, bukan fotonya.
+        if (!mediaUrl && LINK_MEDIA_DI_TEKS.test(pesan)) {
+          return { isError: true, text: PESAN_LINK_MEDIA_DI_TEKS };
+        }
         if (!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(pesan)) return { isError: true, text: PESAN_TANPA_FOTO };
         const kepanjangan = daftarHargaKepanjangan(pesan);
         if (kepanjangan) return { isError: true, text: kepanjangan };

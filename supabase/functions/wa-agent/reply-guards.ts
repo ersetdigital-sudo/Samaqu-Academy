@@ -30,6 +30,14 @@ export const PESAN_BATAS_PER_RUN =
 export const PESAN_SUDAH_SAMA =
   'Pesan dengan isi yang sama sudah terkirim ke nomor ini di run ini. Jangan kirim ulang; kalau perlu tambahan, tulis isi yang berbeda.';
 
+/** Link file foto/video di dalam teks pesan (harusnya lewat kolom url). */
+export const LINK_MEDIA_DI_TEKS = /https?:\/\/\S+?\.(?:png|jpe?g|webp|gif|mp4)(?![a-z0-9])/i;
+
+export const PESAN_LINK_MEDIA_DI_TEKS =
+  'Pesan berisi link foto/video, jadi customer hanya menerima link, bukan fotonya. Jangan taruh link foto di teks. ' +
+  'Kirim tiap foto lewat kirim_wa dengan kolom url (satu foto per panggilan, caption-nya sendiri), ' +
+  'lalu kirim teks penutup TANPA link foto.';
+
 /** `justSent` = URL yang sudah dikirim ke nomor ini di run yang sama. */
 export function isRepeatPhoto(url: string, recent: SenderRecent | undefined, justSent: string[] = []): boolean {
   if (!url || (recent && MINTA_ULANG.test(recent.incoming))) return false;
