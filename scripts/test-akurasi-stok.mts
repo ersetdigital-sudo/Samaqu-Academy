@@ -128,4 +128,27 @@ await cek('output: foto entri Academy kain C-01 tidak dipasang ke produk B-01', 
   assert.match(c, /foto-c01/);
 });
 
+// ── catatan kain C-01 (lebih tipis dari B-01) ──
+const kirimC01 = (pesan: string, chatLines: string[] = [], url?: string) => {
+  const c: any = { dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], chatLines };
+  return executeTool('kirim_wa', JSON.stringify({ nomor: NOMOR, pesan, ...(url ? { url } : {}) }), c).then((r) => ({ r, c }));
+};
+await cek('C-01 ditawarkan: kalimat "lebih tipis dari B-01" disisipkan sebelum pertanyaan penutup, singkat', async () => {
+  const { r, c } = await kirimC01('Kalau mau yang ringan buat harian, Maroon Imron kain C-01 paling dekat dengan warna tadi Ka.\n\nMau ambil yang mana?');
+  assert.equal(r.isError, undefined);
+  assert.equal(c.outbox[0].pesan, 'Kalau mau yang ringan buat harian, Maroon Imron kain C-01 paling dekat dengan warna tadi Ka.\n\nKain C-01 ini lebih tipis dari B-01 ya Ka.\n\nMau ambil yang mana?');
+});
+await cek('catatan C-01 hanya sekali per chat (riwayat sudah memuatnya)', async () => {
+  const { c } = await kirimC01('Maroon Imron kain C-01 ada Ka.', ['Kain C-01 ini lebih tipis dari B-01 ya Ka.']);
+  assert.equal(c.outbox[0].pesan, 'Maroon Imron kain C-01 ada Ka.');
+});
+await cek('tidak ditambah kalau pesan sudah menyebut tipis, invoice, atau caption foto', async () => {
+  const a = await kirimC01('C-01 sedikit lebih tipis dari B-01 Ka.'); assert.equal(a.c.outbox[0].pesan, 'C-01 sedikit lebih tipis dari B-01 Ka.');
+  const b = await kirimC01('INVOICE PESANAN SAMAQU\n\n1 x Thobe Maroon C-01 Imron\nRp299.000'); assert.doesNotMatch(b.c.outbox[0].pesan, /lebih tipis/);
+  const f = await kirimC01('Maroon Imron kain C-01', [], 'https://samaqu-media.samaqu.workers.dev/katalog/thobe/thobe-maroon-c-01-imron/02_semua_foto.png'); assert.doesNotMatch(f.c.outbox[0]?.pesan ?? '', /lebih tipis/);
+});
+await cek('pesan tanpa kain C-01 tidak berubah', async () => {
+  const { c } = await kirimC01('Superblack B-01 size M ada Ka.\n\nMau ambil?'); assert.equal(c.outbox[0].pesan, 'Superblack B-01 size M ada Ka.\n\nMau ambil?');
+});
+
 console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);

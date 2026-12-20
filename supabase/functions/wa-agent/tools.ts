@@ -36,6 +36,7 @@ import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
+  denganCatatanC01,
   dropRepeatGreeting,
   isRepeatPhoto,
   LINK_MEDIA_DI_TEKS,
@@ -1505,7 +1506,7 @@ export async function executeTool(
 
       case 'kirim_wa': {
         const nomor = normPhone(args.nomor);
-        const pesan = dropRepeatGreeting(cleanOutgoing(String(args.pesan || '').trim()), ctx.recent?.get(nomor));
+        let pesan = dropRepeatGreeting(cleanOutgoing(String(args.pesan || '').trim()), ctx.recent?.get(nomor));
         const inboxId = args.inbox_id ? String(args.inbox_id) : '';
         const mediaUrl = String(args.url || '').trim();
         // Kutipan hanya bermakna kalau ada pesan yang dikutip (inbox_id); tanpa itu diabaikan.
@@ -1523,6 +1524,8 @@ export async function executeTool(
         // Klaim "masih ada" harus cocok dengan hasil cari_produk giliran ini (produk + series + kain + ukuran).
         const klaimStok = cekKlaimStok(pesan, ctx.stokRows, ctx.pilihan);
         if (!klaimStok.ok) return { isError: true, text: klaimStok.message };
+        // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
+        pesan = denganCatatanC01(pesan, [...(ctx.chatLines || []), ...ctx.outbox.map((o: any) => String(o.pesan || ''))], Boolean(mediaUrl));
         // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.
         if (pesanMenyuruhBayar(pesan)) {
           const diminta = permintaanTerakhir(ctx.chatLines || []);

@@ -43,3 +43,25 @@ export function isRepeatPhoto(url: string, recent: SenderRecent | undefined, jus
   if (!url || (recent && MINTA_ULANG.test(recent.incoming))) return false;
   return justSent.includes(url) || Boolean(recent?.replies.some((r) => r.media === url));
 }
+
+
+/** Satu kalimat pendek yang wajib menyertai tawaran kain C-01 (lebih tipis dari B-01). */
+export const CATATAN_C01 = 'Kain C-01 ini lebih tipis dari B-01 ya Ka.';
+
+/**
+ * Tambahkan CATATAN_C01 ke pesan yang menyebut kain C-01, SEKALI per chat (riwayat chat tidak memuatnya),
+ * kecuali pesan sudah menyebut "tipis", invoice/rekap, atau caption foto. Disisipkan sebelum pertanyaan penutup
+ * supaya pesan tidak panjang dan tetap enak dibaca.
+ */
+export function denganCatatanC01(pesan: string, chatLines: string[] | undefined, adaFoto: boolean): string {
+  if (adaFoto) return pesan;
+  if (!/\bC-?0?1\b/i.test(pesan) || /tipis/i.test(pesan)) return pesan;
+  if (/INVOICE|Pembayaran via transfer|Total\s*:/i.test(pesan)) return pesan;
+  if ((chatLines || []).some((baris) => /\bC-?0?1\b/i.test(baris) && /tipis/i.test(baris))) return pesan;
+  const paragraf = pesan.split(/\n{2,}/);
+  if (paragraf.length >= 2 && paragraf[paragraf.length - 1].includes('?')) {
+    paragraf.splice(paragraf.length - 1, 0, CATATAN_C01);
+    return paragraf.join('\n\n');
+  }
+  return `${pesan}\n\n${CATATAN_C01}`;
+}
