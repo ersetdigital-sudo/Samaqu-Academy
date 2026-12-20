@@ -280,6 +280,21 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
   });
 
   onRows?.(rowsData);
+  // Rentang harga dihitung dari SEMUA produk yang cocok. Dulu bot menyimpulkan "Thobe Rp354.000-414.000" dari 20 produk
+  // yang tampil (limit), padahal C-01 mulai Rp284.000.
+  const rentang = new Map();
+  for (const p of products) {
+    const price = Number(p.price) || 0;
+    if (!price) continue;
+    const kategori = p.category || "-";
+    const r = rentang.get(kategori) || [price, price];
+    rentang.set(kategori, [Math.min(r[0], price), Math.max(r[1], price)]);
+  }
+  const barisRentang = products.length > max
+    ? `\nRENTANG HARGA dari SEMUA ${products.length} produk yang cocok (hasil di atas hanya sebagian): ` +
+      `${[...rentang].map(([k, [a, b]]) => `${k} ${a === b ? rupiah(a) : `${rupiah(a)} - ${rupiah(b)}`}`).join("; ")}. ` +
+      "Kalau menyebut rentang harga, pakai ini, jangan menyimpulkan dari produk yang tampil."
+    : "";
   const kainTampil = [...new Set(rowsData.map((r) => r.kain).filter(Boolean))];
   const peringatan = kainTampil.length > 1
     ? `\nPERHATIAN: hasil ini memuat kain ${kainTampil.join(" dan ")}. Produk kain berbeda punya stok BERBEDA walau namanya mirip. ` +
@@ -287,7 +302,7 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     : "";
   return (
     `${Math.min(products.length, max)} dari ${products.length} produk cocok` +
-    `${q ? ` untuk "${cari}"` : ""}${kainFilter ? ` (kain ${kain})` : ""} (stok = stok efektif; baca bagian "ADA:" untuk ukuran yang tersedia):\n${rows.join("\n")}${peringatan}`
+    `${q ? ` untuk "${cari}"` : ""}${kainFilter ? ` (kain ${kain})` : ""} (stok = stok efektif; baca bagian "ADA:" untuk ukuran yang tersedia):\n${rows.join("\n")}${barisRentang}${peringatan}`
   );
 }
 

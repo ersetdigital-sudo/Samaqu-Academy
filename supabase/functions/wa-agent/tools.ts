@@ -50,7 +50,7 @@ import {
 } from './reply-guards.ts';
 import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
 import { cekKlaimStok, type StokRow } from './stok-guard.ts';
-import type { Pilihan } from './pilihan-customer.ts';
+import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
@@ -638,6 +638,8 @@ export interface ToolContext {
   stokRows?: StokRow[];
   /** Warna/kain/series yang sedang dibahas customer, dibaca kode dari chat. */
   pilihan?: Pilihan;
+  /** URL foto kain (dari info_bahan) -> kode kainnya, supaya foto tidak diberi caption kain lain. */
+  fotoKain?: Map<string, string>;
 }
 
 export interface ToolResult {
@@ -1377,11 +1379,19 @@ export async function executeTool(
           )
           .join('\n\n');
 
+        ctx.fotoKain = ctx.fotoKain || new Map<string, string>();
+        for (const d of picked) {
+          const kode = kainDariTeks(`${d.code || ''} ${d.name || ''}`)[0];
+          if (d.image && kode) ctx.fotoKain.set(String(d.image), kode);
+        }
         return {
           text:
             `${text}\n\n` +
-            'Kirim foto bahan yang relevan lewat kirim_wa url (maksimal 2 foto), lalu jelaskan ' +
-            'singkat 2-3 kalimat.',
+            'Kalau customer tanya bahan secara umum (produk/warna belum jelas), jelaskan SINGKAT dua kain utama B-01 dan C-01 ' +
+            '(C-01 lebih tipis dari B-01); kain lain hanya kalau warna yang dibahas memakainya. ' +
+            'Kirim foto bahan lewat kirim_wa url (maksimal 2 foto), caption WAJIB menyebut kain yang ada di foto itu ' +
+            '(foto Kain C-01 = caption Kain C-01). Kain yang tidak punya baris Foto di atas: jelaskan lewat teks saja, jangan ' +
+            'pakai foto kain lain. Jelaskan singkat 2-3 kalimat.',
         };
       }
 
@@ -1540,6 +1550,15 @@ export async function executeTool(
 
         // Pengaman: foto katalog harus berpasangan dengan keterangan produk yang sama. Hanya menolak kalau jelas
         // salah (mis. foto Kandora Navy dengan keterangan "Kandora Broken White"); selebihnya lolos. Lihat media-pairing.ts.
+        if (mediaUrl && ctx.fotoKain?.has(mediaUrl) && !kainDariTeks(pesan).includes(ctx.fotoKain.get(mediaUrl) as string)) {
+          const kain = ctx.fotoKain.get(mediaUrl);
+          return {
+            isError: true,
+            text:
+              `Foto ini adalah foto Kain ${kain}, tapi keterangannya tidak menyebut Kain ${kain}${kainDariTeks(pesan).length ? ` (menyebut ${kainDariTeks(pesan).join(', ')})` : ''}. ` +
+              'Keterangan foto kain WAJIB menyebut kain yang ada di foto. Kain yang tidak punya foto: kirim teks saja, jangan pakai foto kain lain.',
+          };
+        }
         if (mediaUrl) {
           const pairing = checkPhotoPairing(mediaUrl, pesan);
           if (!pairing.ok) return { isError: true, text: pairing.message };

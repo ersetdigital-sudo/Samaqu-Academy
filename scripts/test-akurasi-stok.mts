@@ -151,4 +151,25 @@ await cek('pesan tanpa kain C-01 tidak berubah', async () => {
   const { c } = await kirimC01('Superblack B-01 size M ada Ka.\n\nMau ambil?'); assert.equal(c.outbox[0].pesan, 'Superblack B-01 size M ada Ka.\n\nMau ambil?');
 });
 
+// ── foto kain + rentang harga (chat "Bahannya apa kak?") ──
+await cek('foto Kain C-01 diberi caption "Kain A-02" -> ditolak; caption "Kain C-01" lolos', async () => {
+  const FOTO_C01 = 'https://res.cloudinary.com/x/image/upload/WhatsApp_Image_C01.jpg';
+  const mk = () => ({ dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], fotoKain: new Map([[FOTO_C01, 'C-01']]) }) as any;
+  const salah = await executeTool('kirim_wa', JSON.stringify({ nomor: NOMOR, pesan: 'Kain A-02, polyester premium, sedikit lebih tipis dari B-01', url: FOTO_C01 }), mk());
+  assert.equal(salah.isError, true); assert.match(salah.text, /foto Kain C-01/);
+  const benar = await executeTool('kirim_wa', JSON.stringify({ nomor: NOMOR, pesan: 'Kain C-01, polyester, lebih tipis dari B-01', url: FOTO_C01 }), mk());
+  assert.notEqual(benar.isError, true);
+});
+await cek('rentang harga: limit kecil tetap memuat rentang SEMUA produk (C-01 Rp284.000 ikut)', () => {
+  const items = [
+    { id: 'a', name: 'Thobe Latte', series: 'Imron', category: 'Thobe', price: 374000, is_published: true, jenis_kain: { name: 'B-01' } },
+    { id: 'b', name: 'Thobe Deep Maroon', series: 'Imron', category: 'Thobe', price: 414000, is_published: true, jenis_kain: { name: 'B-02' } },
+    { id: 'c', name: 'Thobe Navy C-01', series: 'Jiharkah', category: 'Thobe', price: 284000, is_published: true, jenis_kain: { name: 'C-01' } },
+  ];
+  const t = buildProductText({ produkJson: { items }, varianJson: { items: [] }, kategori: 'Thobe', limit: 2 });
+  assert.match(t, /RENTANG HARGA dari SEMUA 3 produk/); assert.match(t, /Thobe Rp284\.000 - Rp414\.000/);
+  const lengkap = buildProductText({ produkJson: { items }, varianJson: { items: [] }, kategori: 'Thobe', limit: 5 });
+  assert.doesNotMatch(lengkap, /RENTANG HARGA/);
+});
+
 console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);
