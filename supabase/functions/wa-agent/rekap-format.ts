@@ -20,6 +20,8 @@ export interface RekapLine {
   size?: string;
   /** Harga satuan; ditulis "@Rp..." kalau jumlah lebih dari 1. */
   unit?: number;
+  /** Barang Pre-Order (stok kosong, warna yang boleh PO). Satu saja membuat seluruh invoice jadi invoice Pre-Order. */
+  preorder?: boolean;
 }
 
 export interface RekapService {
@@ -61,6 +63,9 @@ export interface RekapOutput {
 
 export const rupiah = (value: unknown) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
 
+/** DP Pre-Order = 50% dari total (termasuk ongkir), dibulatkan; sama dengan aturan menu Pre-Order di website. */
+export const dpPreorder = (total: number) => Math.round((Number(total) || 0) * 0.5);
+
 /** Ongkir yang ditagih untuk satu layanan: setelah promo kalau ada, kalau tarif J&T. */
 export const ongkirBayar = (service: RekapService) => (service.promoLabel && typeof service.payCost === 'number' ? service.payCost : service.cost);
 
@@ -93,9 +98,10 @@ const etdTeks = (etd?: string) => {
 
 /** Satu barang di invoice: "N x produk, size S" lalu harganya di baris sendiri. */
 function blokBarang(line: RekapLine): string {
-  if (!line.produk) return `${line.label} x${line.quantity} - ${rupiah(line.amount)}`;
+  const po = line.preorder ? ' (Pre-Order)' : '';
+  if (!line.produk) return `${line.label} x${line.quantity}${po} - ${rupiah(line.amount)}`;
   const satuan = line.quantity > 1 && line.unit ? ` @${rupiah(line.unit)}` : '';
-  return `${line.quantity} x ${line.produk}${line.size ? `, size ${line.size}` : ''}${satuan}\n${rupiah(line.amount)}`;
+  return `${line.quantity} x ${line.produk}${line.size ? `, size ${line.size}` : ''}${po}${satuan}\n${rupiah(line.amount)}`;
 }
 
 export function buildRekap(input: RekapInput): RekapOutput {
@@ -108,7 +114,7 @@ export function buildRekap(input: RekapInput): RekapOutput {
 
   // Belum ada layanan yang jelas: tampilkan pilihan + total masing-masing, tanya pilih.
   if (!service) {
-    const items = input.lines.map((line) => `${line.label} x${line.quantity} - ${rupiah(line.amount)}`);
+    const items = input.lines.map((line) => `${line.label} x${line.quantity}${line.preorder ? ' (Pre-Order)' : ''} - ${rupiah(line.amount)}`);
     if (input.potongPanjang) items.push(`Potong panjang ${input.potongPanjang.label} - ${rupiah(input.potongPanjang.amount)}`);
     if (input.bonus) items.push(`Bonus ${input.bonus} (gratis)`);
     if (barisPartai) items.push(barisPartai);
@@ -140,13 +146,30 @@ export function buildRekap(input: RekapInput): RekapOutput {
   if (input.potongPanjang) pesanan.push(`Potong panjang ${input.potongPanjang.label}\n${rupiah(input.potongPanjang.amount)}`);
   if (input.bonus) pesanan.push(`Bonus ${input.bonus} (gratis)`);
 
-  const blocks = ['Ini rinciannya ya Ka:', 'INVOICE PESANAN SAMAQU'];
+  const adaPO = input.lines.some((line) => line.preorder);
+  const total = subtotal - potongan + bayar;
+  const blocks = ['Ini rinciannya ya Ka:', adaPO ? 'INVOICE PESANAN PRE-ORDER SAMAQU' : 'INVOICE PESANAN SAMAQU'];
   if (identitas.length) blocks.push(identitas.join('\n'));
   blocks.push(`Pesanan:\n${pesanan.join('\n\n')}`);
   if (barisPartai) blocks.push(barisPartai);
   blocks.push(ongkir);
-  blocks.push(`Total: ${rupiah(subtotal - potongan + bayar)}`);
-  if (input.rekening?.length) blocks.push(['Pembayaran via transfer:', ...input.rekening].join('\n'));
+  blocks.push(`Total: ${rupiah(total)}`);
+  if (adaPO) {
+    // Invoice Pre-Order: estimasi 21 hari, DP 50% atau lunas, tidak bisa dibatalkan.
+    const dp = dpPreorder(total);
+    blocks.push('Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.');
+    blocks.push(
+      [
+        'Pembayaran via transfer:',
+        `DP 50%: ${rupiah(dp)}`,
+        `Sisa ${rupiah(total - dp)} dilunasi sebelum barang dikirim. Boleh juga langsung lunas di awal: ${rupiah(total)}.`,
+        ...(input.rekening || []),
+      ].join('\n'),
+    );
+    blocks.push('Pesanan pre-order tidak bisa dibatalkan ya Ka.');
+  } else if (input.rekening?.length) {
+    blocks.push(['Pembayaran via transfer:', ...input.rekening].join('\n'));
+  }
   blocks.push('Kalau sudah transfer, kirim bukti transfernya di sini ya.');
   return { final: true, customerText: blocks.join('\n\n') };
 }

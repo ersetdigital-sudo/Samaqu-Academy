@@ -8,6 +8,8 @@
 import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
 
 export interface StokRow {
+  /** true = produk boleh Pre-Order (thobe Superblack/Broken White/Latte/Deep Maroon, bukan C-01). */
+  po?: boolean;
   id: string;
   name: string;
   series: string;
@@ -107,6 +109,53 @@ export function cekKlaimStok(pesan: string, rows: StokRow[] | undefined, pilihan
             };
           }
         }
+      }
+    }
+  }
+  return { ok: true };
+}
+
+const WARNA_PO = ['Superblack', 'Broken White', 'Latte', 'Deep Maroon'];
+const PO_TIDAK =
+  /pre-?order[^.!?\n]{0,50}\b(?:belum bisa|tidak bisa|nggak bisa|gak bisa|ga bisa|belum dibuka|tidak tersedia|ditutup|belum ada)\b|\b(?:belum|tidak|nggak|gak|ga)\s+(?:bisa|dibuka|tersedia|ada)\b[^.!?\n]{0,30}pre-?order/i;
+const SEBUT_PO = /pre-?order|\bPO\b/i;
+
+/**
+ * Pre-Order: (a) jangan bilang "pre-order belum/tidak bisa" untuk warna yang boleh PO (kasus 20 Des 2026);
+ * (b) kalau warna yang boleh PO kosong di ukuran yang diminta, pesan harus menawarkan Pre-Order.
+ * Fail-open: tanpa data stok atau tanpa warna yang jelas, tidak ada yang ditolak.
+ */
+export function cekPreorder(pesan: string, rows: StokRow[] | undefined, pilihan: Pilihan | undefined): HasilStok {
+  const lower = String(pesan || '').toLowerCase();
+  const warnaPesan = WARNA_PO.filter((w) => lower.includes(w.toLowerCase()));
+  const warnaKonteks = [...new Set([...warnaPesan, ...(pilihan?.warna || []).filter((w) => WARNA_PO.includes(w))])];
+
+  if (PO_TIDAK.test(pesan) && warnaKonteks.length) {
+    return {
+      ok: false,
+      message:
+        `[CEK PO: ${warnaKonteks.join('/')}] Pre-Order BISA untuk thobe ${WARNA_PO.join(', ')} (kain B-01/B-02), proses 21 hari. ` +
+        'Jangan bilang pre-order belum/tidak bisa. Tawarkan Pre-Order; kalau customer setuju, lanjutkan sampai invoice Pre-Order ' +
+        '(rekap_pesanan dengan preorder: true), lalu teruskan_admin setelah customer transfer.',
+    };
+  }
+
+  if (!rows?.length || SEBUT_PO.test(pesan)) return { ok: true };
+  for (const s of String(pesan || '').split(/[.!?\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    if (!/\b(?:habis|kosong)\b/i.test(s)) continue;
+    const ukuran = ukuranDiKalimat(s);
+    const warna = WARNA_PO.filter((w) => s.toLowerCase().includes(w.toLowerCase()));
+    if (!ukuran.length || !warna.length) continue;
+    for (const w of warna) {
+      const baris = rows.filter((r) => r.po && r.name.toLowerCase().includes(w.toLowerCase()));
+      const habis = ukuran.filter((u) => baris.length && baris.every((r) => !r.ada.includes(u) && r.semua.includes(u)));
+      if (habis.length) {
+        return {
+          ok: false,
+          message:
+            `[CEK PO: ${w} size ${habis.join('/')}] Warna ini boleh Pre-Order saat kosong. Tawarkan Pre-Order (proses 21 hari) di pesan yang sama, ` +
+            'singkat, tanpa menjelaskan DP dulu. Contoh: "Broken White size L lagi kosong Ka, tapi bisa pre-order. Prosesnya 21 hari."',
+        };
       }
     }
   }

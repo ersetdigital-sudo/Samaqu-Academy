@@ -35,6 +35,15 @@ const KAIN_HINT = {
   c01: "lebih tipis dan ringan dibanding B-01",
 };
 
+// Thobe warna ini boleh dipesan Pre-Order (21 hari) saat stok ukuran kosong. Kain C-01 belum termasuk.
+export const PO_WARNA = ["superblack", "broken white", "latte", "deep maroon"];
+export function isPreorderEligible(p) {
+  if (String(p?.category || "").trim().toLowerCase() !== "thobe") return false;
+  if (kainNorm(p?.jenis_kain?.name || p?.kain) === "c01") return false;
+  const name = String(p?.name || "").toLowerCase();
+  return PO_WARNA.some((warna) => name.includes(warna));
+}
+
 const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "ALL SIZE"];
 const sizeRank = (size) => {
   const i = SIZE_ORDER.indexOf(String(size).toUpperCase());
@@ -259,7 +268,10 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
       const sizes = entries.map(([size, n]) => `${size} ${Number(n) || 0}`).join(" · ");
       return `  ${v.color || "default"}: ${sizes || "-"} => ${ada.length ? `ADA: ${ada.join(", ")}` : "HABIS SEMUA"}`;
     });
+    const po = isPreorderEligible(p);
+    const habisUkuran = [...semuaUkuran].filter((size) => !adaSemua.has(size)).sort((a, b) => sizeRank(a) - sizeRank(b));
     rowsData.push({
+      po,
       id: String(p.id),
       name: String(p.name || ""),
       series: String(p.series || ""),
@@ -275,6 +287,9 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
       `${academyVideo ? ` — video: ${academyVideo}` : ""}` +
       `${p.stock_efektif != null ? ` — total ${p.stock_efektif}` : ""}\n` +
       (colors.length ? colors.join("\n") : "  (tidak ada ukuran yang dijual)") +
+      (po && habisUkuran.length
+        ? `\n  PRE-ORDER: BISA untuk ukuran yang habis (${habisUkuran.join(", ")}), proses 21 hari. Tawarkan Pre-Order kalau customer meminta ukuran ini.`
+        : "") +
       (academyInfo ? `\n  info: ${academyInfo}` : "")
     );
   });

@@ -91,8 +91,8 @@ await cek('Superblack B-01 size L -> kosong di semua series, klaim ditolak', asy
   const r = await kirim('Superblack B-01 size L masih ada Ka.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
   assert.equal(r.isError, true); assert.match(r.text, /KOSONG di semua series|kosong di semua series/);
 });
-await cek('kalimat "habis" tidak dihukum', async () => {
-  const r = await kirim('Superblack B-01 size L sudah habis Ka, yang masih ada size M di Jiharkah.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
+await cek('kalimat "habis" yang sudah menawarkan pre-order tidak dihukum', async () => {
+  const r = await kirim('Superblack B-01 size L sudah habis Ka, tapi bisa pre-order. Yang masih ada size M di Jiharkah.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
   assert.equal(r.isError, undefined);
 });
 
@@ -170,6 +170,65 @@ await cek('rentang harga: limit kecil tetap memuat rentang SEMUA produk (C-01 Rp
   assert.match(t, /RENTANG HARGA dari SEMUA 3 produk/); assert.match(t, /Thobe Rp284\.000 - Rp414\.000/);
   const lengkap = buildProductText({ produkJson: { items }, varianJson: { items: [] }, kategori: 'Thobe', limit: 5 });
   assert.doesNotMatch(lengkap, /RENTANG HARGA/);
+});
+
+// ── Pre-Order: invoice, penanda, penjaga, teruskan admin ──
+const { buildRekap } = await import('../supabase/functions/wa-agent/rekap-format.ts');
+const REKENING = ['Bank TEST 0000000000', 'a.n. Pemilik Contoh'];
+const garisPO = { label: 'Thobe Broken White Jiharkah (kain B-01) L', quantity: 1, amount: 359000, produk: 'Thobe Broken White Jiharkah (kain B-01)', size: 'L', unit: 359000, preorder: true };
+const ez = { name: 'EZ', cost: 9000, etd: '2-4', payCost: 0, discount: 9000, promoLabel: 'Promo' };
+await cek('invoice Pre-Order persis format yang disetujui (DP 50%, estimasi 21 hari, tidak bisa dibatalkan)', () => {
+  const r = buildRekap({ lines: [garisPO], services: [ez], chosenService: 'EZ', bonus: null, nama: 'Budi Contoh', nomor: '6281200000000', alamat: 'Jl. Contoh No. 1, Kel. Satu, Kec. Dua, Kota Tiga, Provinsi Empat', rekening: REKENING });
+  assert.equal(r.final, true);
+  assert.equal(r.customerText, [
+    'Ini rinciannya ya Ka:', 'INVOICE PESANAN PRE-ORDER SAMAQU',
+    'Nama: Budi Contoh\nNo. WA: 081200000000\nAlamat: Jl. Contoh No. 1, Kel. Satu, Kec. Dua, Kota Tiga, Provinsi Empat',
+    'Pesanan:\n1 x Thobe Broken White Jiharkah (kain B-01), size L (Pre-Order)\nRp359.000',
+    'Ongkir J&T EZ (estimasi 2-4 hari): ~Rp9.000~ Gratis', 'Total: Rp359.000',
+    'Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.',
+    'Pembayaran via transfer:\nDP 50%: Rp179.500\nSisa Rp179.500 dilunasi sebelum barang dikirim. Boleh juga langsung lunas di awal: Rp359.000.\nBank TEST 0000000000\na.n. Pemilik Contoh',
+    'Pesanan pre-order tidak bisa dibatalkan ya Ka.', 'Kalau sudah transfer, kirim bukti transfernya di sini ya.',
+  ].join('\n\n'));
+});
+await cek('invoice reguler tidak berubah (tanpa kata Pre-Order, tanpa DP)', () => {
+  const r = buildRekap({ lines: [{ ...garisPO, preorder: undefined }], services: [ez], chosenService: 'EZ', rekening: REKENING });
+  assert.match(r.customerText, /^Ini rinciannya ya Ka:\n\nINVOICE PESANAN SAMAQU\n/);
+  assert.doesNotMatch(r.customerText, /Pre-Order|DP 50%|21 hari/);
+});
+await cek('invoice campuran (ready + PO): hanya baris PO bertanda, DP dari total semua barang + ongkir', () => {
+  const ready = { label: 'Thobe Navy Jiharkah M', quantity: 1, amount: 359000, produk: 'Thobe Navy Jiharkah (kain B-01)', size: 'M', unit: 359000 };
+  const r = buildRekap({ lines: [ready, garisPO], services: [{ name: 'EZ', cost: 10000, etd: '2-4' }], chosenService: 'EZ', rekening: REKENING });
+  assert.match(r.customerText, /size M\nRp359\.000/); assert.match(r.customerText, /size L \(Pre-Order\)/);
+  assert.match(r.customerText, /Total: Rp728\.000/); assert.match(r.customerText, /DP 50%: Rp364\.000/);
+});
+await cek('cari_produk menandai PRE-ORDER: BISA untuk ukuran habis (Superblack B-01), tidak untuk C-01', () => {
+  const t = cari({ cari: 'Superblack Jiharkah' });
+  const b01 = t.split('•').find((x) => x.includes('Thobe Superblack (Jiharkah)')) || '';
+  const c01 = t.split('•').find((x) => x.includes('Thobe Superblack C-01 (Jiharkah)')) || '';
+  assert.match(b01, /PRE-ORDER: BISA untuk ukuran yang habis \(L, XL, XXL\)/);
+  assert.doesNotMatch(c01, /PRE-ORDER/);
+});
+const poCtx = { warna: ['Superblack', 'Broken White'], kain: ['B-01'], series: [] };
+await cek('"pre-order belum bisa" untuk warna yang boleh PO -> ditolak', async () => {
+  const r = await kirim('Untuk Jiharkah kain B-01 size L memang lagi kosong semua Ka, dan pre-order belum bisa saya buka sekarang.', rowsSB, poCtx);
+  assert.equal(r.isError, true); assert.match(r.text, /Pre-Order BISA/);
+});
+await cek('warna boleh PO kosong di ukuran diminta tapi tidak menawarkan PO -> ditolak; dengan tawaran PO lolos', async () => {
+  const salah = await kirim('Superblack Jiharkah size L lagi kosong Ka. Yang size M masih ada Ka, mau?', rowsSB, poCtx);
+  assert.equal(salah.isError, true); assert.match(salah.text, /Tawarkan Pre-Order/);
+  const benar = await kirim('Superblack Jiharkah size L lagi kosong Ka, tapi bisa pre-order. Prosesnya 21 hari.\n\nMau yang kerah bulat atau kerah kemeja Ka?', rowsSB, poCtx);
+  assert.equal(benar.isError, undefined);
+});
+await cek('warna yang tidak boleh PO (Navy) kosong -> tidak dipaksa PO', async () => {
+  const rows = [{ id: 'n', name: 'Thobe Navy', series: 'Jiharkah', kain: 'B-01', category: 'Thobe', po: false, ada: ['M'], semua: ['M', 'L'] }];
+  const r = await kirim('Navy Jiharkah size L lagi kosong Ka. Yang M masih ada.', rows, { warna: ['Navy'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, undefined);
+});
+await cek('teruskan_admin untuk Pre-Order membawa invoice PO yang sudah dikirim ke customer', async () => {
+  const invoice = 'Ini rinciannya ya Ka:\n\nINVOICE PESANAN PRE-ORDER SAMAQU\n\nNama: Budi\n\nTotal: Rp359.000';
+  const c: any = { dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], chatLines: ['Mau pre-order', invoice, 'sudah transfer'] };
+  await executeTool('teruskan_admin', JSON.stringify({ pesan: 'Customer mau Pre-Order Broken White Jiharkah L. Sudah transfer DP Rp179.500.', alasan: 'customer mau Pre-Order', nama_customer: 'Budi', nomor_customer: '6281200000000' }), c);
+  assert.match(c.outbox[0].pesan, /Invoice Pre-Order yang dikirim ke customer/); assert.match(c.outbox[0].pesan, /INVOICE PESANAN PRE-ORDER SAMAQU/);
 });
 
 console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);

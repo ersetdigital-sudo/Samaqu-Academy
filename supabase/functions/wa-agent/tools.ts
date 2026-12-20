@@ -11,6 +11,7 @@ import {
   formatAcademyProductDetail,
   buildBestSellerText,
   bulanTerlaris,
+  isPreorderEligible,
 } from '../_shared/wa/tools-core.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
@@ -49,7 +50,7 @@ import {
   type SenderRecent,
 } from './reply-guards.ts';
 import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
-import { cekKlaimStok, type StokRow } from './stok-guard.ts';
+import { cekKlaimStok, cekPreorder, type StokRow } from './stok-guard.ts';
 import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
@@ -249,6 +250,11 @@ export const WA_TOOLS: MimoToolDefinition[] = [
                 product_id: { type: 'string', description: 'id dari hasil cari_produk' },
                 size: { type: 'string', description: 'Ukuran, mis. M / XL' },
                 quantity: { type: 'integer', description: 'Jumlah' },
+                preorder: {
+                  type: 'boolean',
+                  description:
+                    'true HANYA untuk thobe Superblack/Broken White/Latte/Deep Maroon (kain B-01/B-02) yang ukurannya kosong DAN customer sudah setuju Pre-Order. Server memeriksa stok dan kelayakan PO.',
+                },
               },
               required: ['product_id', 'quantity'],
             },
@@ -894,14 +900,37 @@ export async function executeTool(
         );
 
         // Stok dicek di kode (bukan ingatan model): size habis ditolak sebelum rekap dibuat.
-        const shortages = findStockShortages(
-          items.map((item: any) => ({
-            ...item,
-            product_name: item?.product_name || [products.get(String(item?.product_id))?.name, products.get(String(item?.product_id))?.series].filter(Boolean).join(' '),
-          })),
-          variantsJson?.items || [],
-        );
-        if (shortages.length) return { isError: true, text: stockShortageText(shortages) };
+        // Kecuali barang Pre-Order: item bertanda preorder:true yang stoknya memang kurang dan produknya boleh PO.
+        const withName = (item: any) => ({
+          ...item,
+          product_name: item?.product_name || [products.get(String(item?.product_id))?.name, products.get(String(item?.product_id))?.series].filter(Boolean).join(' '),
+        });
+        const poItems = new Set<any>();
+        const shortages: ReturnType<typeof findStockShortages> = [];
+        let bolehPoTapiBelumDitandai = false;
+        for (const item of items) {
+          const kurang = findStockShortages([withName(item)], variantsJson?.items || []);
+          if (!kurang.length) continue;
+          const produkItem = products.get(String(item?.product_id));
+          if (produkItem && isPreorderEligible(produkItem)) {
+            if (item?.preorder === true) {
+              poItems.add(item);
+              continue;
+            }
+            bolehPoTapiBelumDitandai = true;
+          }
+          shortages.push(...kurang);
+        }
+        if (shortages.length) {
+          return {
+            isError: true,
+            text:
+              stockShortageText(shortages) +
+              (bolehPoTapiBelumDitandai
+                ? '\nProduk ini boleh PRE-ORDER (21 hari). Kalau customer SUDAH setuju Pre-Order, ulangi rekap_pesanan dengan preorder: true pada item itu. Kalau belum, tawarkan Pre-Order dulu.'
+                : ''),
+          };
+        }
 
         // Barang yang customer minta harus ada di rekap. Ditolak SEKALI per hal supaya perubahan yang disengaja tetap bisa lanjut.
         ctx.rekapWarned ??= new Set<string>();
@@ -955,6 +984,7 @@ export async function executeTool(
             produk: pakaian ? namaProduk + (kain ? ` (kain ${kain})` : '') : String(item?.color || '').trim() || namaProduk,
             size: pakaian ? size : '',
             unit: price,
+            ...(poItems.has(item) ? { preorder: true } : {}),
           });
           dasarPartai.push({ kategori: product.category, quantity, amount: price * quantity });
           const cover = coverForCategory(product.category);
@@ -1020,6 +1050,12 @@ export async function executeTool(
             '-----',
             `CATATAN INTERNAL (jangan dikirim): bonus ${bonusCover ? 'YA' : 'TIDAK'} — ${partai.diskon > 0 ? 'pesanan partai tidak dapat free cover' : bonus.reason}.`,
             catatanPartai(partai) ? `CATATAN INTERNAL (jangan dikirim): ${catatanPartai(partai)} sudah termasuk di Total.` : '',
+            poItems.size && rekap.final
+              ? 'CATATAN INTERNAL (jangan dikirim): ini invoice PRE-ORDER. JANGAN panggil catat_closing (stok kosong akan ditolak). ' +
+                'Setelah customer transfer dan mengirim bukti: cek nominal = DP 50% atau lunas sesuai invoice, lalu panggil teruskan_admin ' +
+                '(alasan "customer mau Pre-Order") dengan data: produk/warna/kain/size/jumlah, nama, alamat lengkap + kecamatan/kota/provinsi/kode pos, ' +
+                'kurir + ongkir, DP atau lunas + nominal yang ditransfer. Baru balas customer: pesanan pre-order sudah dicatat tim admin, nanti dikabari.'
+              : '',
             (() => {
               // Promo ongkir: catat_closing perlu tahu tarif J&T asli (`ongkir_asli`) di samping ongkir yang dibayar.
               const chosen = rekap.final ? pickService(services, String(args.layanan || '')) : null;
@@ -1534,6 +1570,8 @@ export async function executeTool(
         // Klaim "masih ada" harus cocok dengan hasil cari_produk giliran ini (produk + series + kain + ukuran).
         const klaimStok = cekKlaimStok(pesan, ctx.stokRows, ctx.pilihan);
         if (!klaimStok.ok) return { isError: true, text: klaimStok.message };
+        const klaimPo = cekPreorder(pesan, ctx.stokRows, ctx.pilihan);
+        if (!klaimPo.ok) return { isError: true, text: klaimPo.message };
         // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
         pesan = denganCatatanC01(pesan, [...(ctx.chatLines || []), ...ctx.outbox.map((o: any) => String(o.pesan || ''))], Boolean(mediaUrl));
         // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.
@@ -1679,7 +1717,11 @@ export async function executeTool(
           .join('\n');
         // Dirapikan jadi bagian bertajuk + butir (bot sering menulis satu paragraf panjang); teks asli tetap
         // dikirim ke Perlu Review (`summary` di bawah) dan jadi cadangan kalau perapi tidak menghasilkan isi.
-        const isi = `${head}\n\n${formatAdminHandoff(pesan) || pesan}`;
+        // Pre-Order: invoice yang sudah dikirim ke customer ikut ke admin (isinya produk, alamat, total, DP), supaya admin
+        // yang menginput PO tidak perlu bertanya ulang.
+        const invoiceTerakhir = rekapTerakhirDiChat(ctx.chatLines || []);
+        const invoicePO = /pre-?order/i.test(`${args.alasan || ''} ${pesan}`) && /INVOICE PESANAN PRE-ORDER/.test(invoiceTerakhir) ? invoiceTerakhir : '';
+        const isi = `${head}\n\n${formatAdminHandoff(pesan) || pesan}${invoicePO ? `\n\n*Invoice Pre-Order yang dikirim ke customer*\n${invoicePO}` : ''}`;
         if (ctx.dry) {
           ctx.outbox.push({ nomor: ADMIN_WA, pesan: isi });
           return { text: `DRY: diteruskan ke admin ${ADMIN_WA} (tidak dikirim).` };
@@ -1707,7 +1749,7 @@ export async function executeTool(
                 sender_name: nama || null,
                 summary: pesan,
                 reason: String(args.alasan || '').trim() || null,
-                customer_message: pesan,
+                customer_message: invoicePO ? `${pesan}\n\n${invoicePO}` : pesan,
               }),
             });
           } catch (escalationError) {
