@@ -1,0 +1,131 @@
+/**
+ * Uji akurasi stok bot WA (kasus nyata chat customer, 20 Des 2026).
+ * Jalankan: npx tsx scripts/test-akurasi-stok.mts
+ */
+import assert from 'node:assert/strict';
+
+(globalThis as unknown as { Deno: unknown }).Deno = { env: { get: () => undefined } };
+
+const { buildProductText, buildAcademyPhotoMap, buildAcademyProductMap } = await import('../supabase/functions/_shared/wa/tools-core.mjs');
+const { executeTool } = await import('../supabase/functions/wa-agent/tools.ts');
+const { ringkasPilihan } = await import('../supabase/functions/wa-agent/pilihan-customer.ts');
+
+const SERIES = ['Jiharkah', 'Imron', 'Bayati', 'Nahawand', 'Karim', 'Imalah'];
+const KERAH_BULAT = ['Jiharkah', 'Imron', 'Bayati'];
+type Stok = Record<string, number>;
+const produk: any[] = [];
+const varian: any[] = [];
+const tambah = (id: string, name: string, series: string, kain: string, stok: Stok) => {
+  produk.push({ id, name, series, category: 'Thobe', price: 359000, is_published: true, jenis_kain: { name: kain }, colors: 'default' });
+  varian.push({ product_id: id, color: 'default', stock_efektif: stok, weights: { M: 1100 } });
+};
+for (const s of SERIES) {
+  const bulat = KERAH_BULAT.includes(s);
+  const id = (w: string, k = '') => `thobe-${w}${k}-${s.toLowerCase()}`;
+  // Superblack B-01 (stok nyata 20 Des): kerah bulat M 10; kerah kemeja M 0
+  tambah(id('superblack'), 'Thobe Superblack', s, 'B-01', bulat ? { XXL: 0, L: 0, XS: 16, M: 10, XL: 0, S: 16 } : { XL: 0, S: 9, M: 0, L: 0, XS: 13, XXL: 0 });
+  // Superblack C-01: M 4 di semua series (INI baris yang dulu terbaca salah)
+  tambah(id('superblack', '-c-01'), 'Thobe Superblack C-01', s, 'C-01', { XS: 2, S: bulat ? 3 : 0, M: 4, L: 1, XL: 0 });
+  // Broken White B-01
+  const bw: Record<string, Stok> = {
+    Jiharkah: { XS: 6 }, Imron: { XS: 6 }, Bayati: { XS: 6 }, Nahawand: { XS: 2, M: 0, S: 0 }, Karim: { S: 1, XS: 2, M: 0 }, Imalah: { XS: 2, S: 0, M: 0 },
+  };
+  tambah(id('broken-white'), 'Thobe Broken White', s, 'B-01', { M: 0, L: 0, XL: 0, XXL: 0, S: 0, ...bw[s] });
+}
+const varianJson = { items: varian };
+const produkJson = { items: produk };
+
+const cari = (opts: { cari?: string; kain?: string; photos?: Map<string, string>; academy?: Map<string, unknown> }, ctxRows?: any[]) =>
+  buildProductText({
+    produkJson, varianJson, cari: opts.cari, kategori: 'Thobe', kain: opts.kain, limit: 20,
+    academyPhotos: opts.photos, academyVideos: new Map(), academyProducts: opts.academy, onRows: (r: any[]) => ctxRows?.push(...r),
+  }) as string;
+
+const NOMOR = '628111111111';
+const kirim = (pesan: string, rows: any[], pilihan?: any) =>
+  executeTool('kirim_wa', JSON.stringify({ nomor: NOMOR, pesan }), {
+    dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], stokRows: rows, pilihan,
+  } as any);
+
+let lulus = 0;
+const cek = async (nama: string, fn: () => Promise<void> | void) => {
+  try { await fn(); lulus += 1; console.log(`  ok  ${nama}`); } catch (e) { console.error(`GAGAL ${nama}\n      ${(e as Error).message}`); process.exitCode = 1; }
+};
+
+const rowsSB: any[] = []; cari({ cari: 'Superblack' }, rowsSB);
+const rowsBW: any[] = []; cari({ cari: 'Broken White' }, rowsBW);
+
+// ── lima tes regresi dari tugas ──
+await cek('Superblack Nahawand size M (B-01) -> ditolak, bukan "masih ada"', async () => {
+  const r = await kirim('Siap Ka, Superblack Nahawand B-01 size M masih ada.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, true); assert.match(r.text, /CEK STOK/); assert.match(r.text, /KOSONG/);
+});
+await cek('Superblack Nahawand size M tanpa menyebut kain -> ditolak karena B-01 dan C-01 bercampur', async () => {
+  const r = await kirim('Superblack Nahawand size M masih ada Ka.', rowsSB, undefined);
+  assert.equal(r.isError, true); assert.match(r.text, /B-01 dan C-01|C-01 dan B-01/);
+});
+await cek('Jiharkah M (B-01) masih ada -> lolos (alternatif yang benar)', async () => {
+  const r = await kirim('Superblack B-01 size M masih ada di Jiharkah, Imron, dan Bayati.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, undefined);
+});
+await cek('pindah series: hasil cari hanya Jiharkah, klaim Nahawand -> ditolak (harus cari ulang)', async () => {
+  const rows: any[] = []; cari({ cari: 'Superblack Jiharkah', kain: 'B-01' }, rows);
+  const r = await kirim('Superblack Nahawand B-01 size XS masih ada Ka.', rows, { warna: ['Superblack'], kain: ['B-01'], series: ['Nahawand'] });
+  assert.equal(r.isError, true); assert.match(r.text, /tidak ada di hasil cari_produk/);
+});
+await cek('tanpa data cari_produk sama sekali -> ditolak (harus cari dulu)', async () => {
+  const r = await kirim('Superblack B-01 size M masih ada Ka.', [], { warna: ['Superblack'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, true); assert.match(r.text, /Belum ada hasil cari_produk/);
+});
+await cek('Broken White size S: Karim saja yang boleh; "Karim dan Imalah" ditolak', async () => {
+  const salah = await kirim('Broken White B-01 size S masih ada di Karim dan Imalah.', rowsBW, { warna: ['Broken White'], kain: ['B-01'], series: [] });
+  assert.equal(salah.isError, true); assert.match(salah.text, /Imalah/);
+  const benar = await kirim('Broken White B-01 size S masih ada di Karim.', rowsBW, { warna: ['Broken White'], kain: ['B-01'], series: [] });
+  assert.equal(benar.isError, undefined);
+});
+await cek('Broken White Nahawand XS (stok 2) -> "masih ada, tinggal sedikit" lolos', async () => {
+  const r = await kirim('Broken White Nahawand B-01 size XS masih ada Ka, tinggal sedikit.', rowsBW, { warna: ['Broken White'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, undefined);
+});
+await cek('Superblack B-01 size L -> kosong di semua series, klaim ditolak', async () => {
+  const r = await kirim('Superblack B-01 size L masih ada Ka.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, true); assert.match(r.text, /KOSONG di semua series|kosong di semua series/);
+});
+await cek('kalimat "habis" tidak dihukum', async () => {
+  const r = await kirim('Superblack B-01 size L sudah habis Ka, yang masih ada size M di Jiharkah.', rowsSB, { warna: ['Superblack'], kain: ['B-01'], series: [] });
+  assert.equal(r.isError, undefined);
+});
+
+// ── pilihan customer (konteks) ──
+await cek('pilihan: "B01 yg putih", "Hitamnya", "Xs yg putih" -> warna terbaru Broken White, kain B-01', () => {
+  const p = ringkasPilihan(['Pesen B01 yg putih', 'S sama ss', 'Hitamnya ada ga', 'Xs yg putih kk', 'Kode B01']);
+  assert.deepEqual(p.warna, ['Superblack', 'Broken White']); assert.deepEqual(p.kain, ['B-01']);
+});
+await cek('pilihan: huruf O salah ketik "CO1" dibaca C-01', () => assert.deepEqual(ringkasPilihan(['dia pesen CO1']).kain, ['C-01']));
+
+// ── format output cari_produk ──
+await cek('output: ukuran urut XS..XXL, ada "ADA:", tanpa berat, kain C-01 diberi sifat lebih tipis', () => {
+  const t = cari({ cari: 'Superblack', kain: 'C-01' });
+  assert.match(t, /XS 2 · S 3 · M 4 · L 1 · XL 0 => ADA: XS, S, M, L/);
+  assert.doesNotMatch(t, /\d+g\b/);
+  assert.match(t, /kain C-01 \(lebih tipis dan ringan dibanding B-01\)/);
+});
+await cek('output: pencarian campur B-01 + C-01 memuat PERHATIAN; filter kain B-01 menghapusnya', () => {
+  assert.match(cari({ cari: 'Superblack' }), /PERHATIAN: hasil ini memuat kain B-01 dan C-01/);
+  const b = cari({ cari: 'Superblack', kain: 'B-01' });
+  assert.doesNotMatch(b, /PERHATIAN/); assert.doesNotMatch(b, /Superblack C-01/);
+});
+await cek('output: info Academy hanya dari entri yang cocok (nama + series + kain), bukan satu series dipakai semua', () => {
+  const academy = buildAcademyProductMap([{ data: { name: 'Thobe Cinnamon C-01', series: 'Jiharkah', fabric: 'C-01', category: 'Thobe', customerPitch: 'warna Cinnamon series Jiharkah dengan kain C-01.' } }]);
+  const t = cari({ cari: 'Superblack Jiharkah', academy });
+  assert.doesNotMatch(t, /Cinnamon/);
+});
+await cek('output: foto entri Academy kain C-01 tidak dipasang ke produk B-01', () => {
+  const foto = buildAcademyPhotoMap([{ data: { name: 'Thobe Superblack C-01', series: 'Jiharkah', fabric: 'C-01', category: 'Thobe', colors: 'Superblack', image: 'https://x/foto-c01.jpg' } }]);
+  const b = cari({ cari: 'Superblack Jiharkah', kain: 'B-01', photos: foto });
+  assert.doesNotMatch(b, /foto-c01/);
+  const c = cari({ cari: 'Superblack Jiharkah', kain: 'C-01', photos: foto });
+  assert.match(c, /foto-c01/);
+});
+
+console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);

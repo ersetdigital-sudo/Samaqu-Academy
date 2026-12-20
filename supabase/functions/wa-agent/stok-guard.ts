@@ -1,0 +1,114 @@
+/**
+ * Pengaman klaim stok sebelum pesan dikirim.
+ * Kalimat seperti "Superblack Nahawand size M masih ada" dicocokkan ke hasil cari_produk yang dipanggil di
+ * run (giliran) ini untuk kombinasi persis produk + series + kain + ukuran. Tidak cocok / tidak ada data =
+ * ditolak dengan pesan [CEK STOK: ...]. Murni (tanpa jaringan) supaya bisa diuji.
+ */
+
+import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
+
+export interface StokRow {
+  id: string;
+  name: string;
+  series: string;
+  kain: string;
+  category: string;
+  /** Ukuran yang stoknya > 0 (huruf besar). */
+  ada: string[];
+  /** Semua ukuran yang dijual (huruf besar). */
+  semua: string[];
+}
+
+const SERIES = ['Jiharkah', 'Imron', 'Bayati', 'Nahawand', 'Karim', 'Imalah'];
+const KLAIM = /\b(?:masih ada|masih tersedia|masih ready|tersedia|ready|stoknya ada|ada stok)\b/i;
+const NEGASI = /\b(?:habis|kosong|tidak ada|nggak ada|gak ada|ga ada|belum ada|sold out)\b/i;
+const kainNorm = (v: string) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Ukuran HURUF BESAR di teks ("M", "XS", "3XL"), atau huruf kecil setelah kata size/ukuran. */
+function ukuranDiKalimat(s: string): string[] {
+  const out = new Set<string>();
+  for (const m of s.matchAll(/\b(XXL|3XL|XL|XS|S|M|L)\b/g)) out.add(m[1]);
+  for (const m of s.matchAll(/\b(?:size|ukuran)\s+(xxl|3xl|xl|xs|s|m|l)\b/gi)) out.add(m[1].toUpperCase());
+  return [...out];
+}
+
+export type HasilStok = { ok: true } | { ok: false; message: string };
+
+export function cekKlaimStok(pesan: string, rows: StokRow[] | undefined, pilihan: Pilihan | undefined): HasilStok {
+  const daftar = rows || [];
+  const warnaDikenal = [...new Set(daftar.map((r) => r.name.replace(/^(Thobe|Kandora|Koko|Vest)\s+/i, '').replace(/\s+[ABC]-0\d\b.*$/i, '').trim()).filter(Boolean))];
+  const kalimat = String(pesan || '')
+    .split(/[.!?\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const s of kalimat) {
+    if (!KLAIM.test(s) || NEGASI.test(s)) continue;
+    const ukuran = ukuranDiKalimat(s);
+    if (!ukuran.length) continue;
+
+    const lower = s.toLowerCase();
+    let warna = [...new Set(['Broken White', 'Superblack', 'Navy', 'Maroon', 'Cinnamon', 'Beige', 'Abu Silver', 'Soft Grey', 'Charcoal Grey', 'Coffee Brown', 'Grey Indigo', 'Latte', ...warnaDikenal].filter((w) => lower.includes(w.toLowerCase())))];
+    // Warna lebih spesifik menang ("Deep Maroon" mengandung "Maroon").
+    warna = warna.filter((w) => !warna.some((o) => o !== w && o.toLowerCase().includes(w.toLowerCase())));
+    if (!warna.length && pilihan?.warna.length === 1) warna = [pilihan.warna[0]];
+    if (!warna.length) continue; // warna tidak jelas: tidak ada yang bisa dicocokkan
+
+    const seriesDiKalimat = SERIES.filter((x) => new RegExp(`\\b${x}\\b`, 'i').test(s));
+    const kainKalimat = kainDariTeks(s)[0] || '';
+    const kain = kainKalimat || (pilihan?.kain.length === 1 ? pilihan.kain[0] : '');
+
+    for (const w of warna) {
+      const label = `${w}${seriesDiKalimat.length ? ` ${seriesDiKalimat.join('/')}` : ''}${kain ? ` ${kain}` : ''} size ${ukuran.join('/')}`;
+      const cocokWarna = daftar.filter((r) => r.name.toLowerCase().includes(w.toLowerCase()));
+      if (!cocokWarna.length) {
+        return {
+          ok: false,
+          message:
+            `[CEK STOK: ${label}] Belum ada hasil cari_produk untuk warna ini di giliran ini, jadi ketersediaan belum boleh diklaim. ` +
+            'Panggil cari_produk (isi cari dengan warna dan kain dengan kain yang diminta customer), lalu jawab hanya dari hasilnya.',
+        };
+      }
+      const cocokKain = kain ? cocokWarna.filter((r) => kainNorm(r.kain) === kainNorm(kain)) : cocokWarna;
+      const kainBeda = new Set(cocokKain.map((r) => kainNorm(r.kain)));
+      if (!kain && kainBeda.size > 1) {
+        return {
+          ok: false,
+          message:
+            `[CEK STOK: ${label}] Warna ini ada di beberapa kain (${[...new Set(cocokKain.map((r) => r.kain))].join(' dan ')}) dengan stok berbeda. ` +
+            'Tulis kainnya di jawaban (mis. "Superblack B-01 size M ..."), atau tanya customer mau kain yang mana, lalu cek stok kain itu.',
+        };
+      }
+      if (!cocokKain.length) {
+        return {
+          ok: false,
+          message: `[CEK STOK: ${label}] Tidak ada hasil cari_produk untuk kain ${kain} pada warna ini. Cek stok lagi dengan kain yang benar sebelum menjawab.`,
+        };
+      }
+      const target = seriesDiKalimat.length ? seriesDiKalimat : [''];
+      for (const series of target) {
+        const baris = series ? cocokKain.filter((r) => r.series.toLowerCase() === series.toLowerCase()) : cocokKain;
+        if (!baris.length) {
+          return {
+            ok: false,
+            message: `[CEK STOK: ${w} ${series}${kain ? ` ${kain}` : ''}] Series ini tidak ada di hasil cari_produk giliran ini. Cek stoknya dulu, jangan klaim.`,
+          };
+        }
+        for (const size of ukuran) {
+          if (!baris.some((r) => r.ada.includes(size))) {
+            const adaDi = cocokKain.filter((r) => r.ada.includes(size)).map((r) => r.series).filter(Boolean);
+            return {
+              ok: false,
+              message:
+                `[CEK STOK: ${w} ${series || 'semua series'}${kain ? ` ${kain}` : ''} size ${size}] Stok size ${size} KOSONG di hasil cari_produk. ` +
+                'Jangan tulis "masih ada". ' +
+                (adaDi.length ? `Size ${size} yang ada: ${[...new Set(adaDi)].join(', ')}. ` : `Size ${size} kosong di semua series. `) +
+                'Tawarkan series/size lain yang ada, atau pre-order bila produknya boleh PO.',
+            };
+          }
+        }
+      }
+    }
+  }
+  return { ok: true };
+}

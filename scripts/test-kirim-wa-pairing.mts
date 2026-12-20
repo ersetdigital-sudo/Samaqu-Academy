@@ -65,7 +65,11 @@ await check('benar #1-#3 (run 15296) lolos semua', async () => {
   assert.equal(shared.outbox.length, 3);
 });
 await check('pesan teks tanpa foto tidak tersentuh pengaman', async () => {
-  const { res, c } = await send(undefined, 'Kandora Navy ready ya Ka, ukuran M tinggal 7.');
+  // Klaim stok kini wajib punya hasil cari_produk di run itu (stok-guard.ts): beri baris stok Kandora Navy size M ada.
+  const { res, c } = await send(undefined, 'Kandora Navy ready ya Ka, ukuran M tinggal 7.', {
+    ...ctx(),
+    stokRows: [{ id: 'kandora-navy', name: 'Kandora Navy', series: '', kain: 'B-01', category: 'Kandora', ada: ['M'], semua: ['M'] }],
+  } as any);
   assert.notEqual(res.isError, true);
   assert.equal(c.outbox.length, 1);
 });

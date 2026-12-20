@@ -18,9 +18,28 @@ export function buildAcademyProductMap(rows) {
       .map((value) => String(value || "").trim().toLowerCase())
       .filter(Boolean);
     for (const key of keys) map.set(key, d);
+    // Kunci tepat per produk (nama + series): info/foto satu series tidak boleh dipakai produk lain.
+    map.set(`${String(d.name).trim().toLowerCase()}|${String(d.series || "").trim().toLowerCase()}`, d);
   }
   return map;
 }
+
+/** "C-01", "c01", "C 01" -> "c01" (untuk membandingkan kain). */
+export function kainNorm(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// Sifat kain yang paling sering bikin customer salah paham: ditampilkan di tiap baris produk.
+const KAIN_HINT = {
+  b01: "lebih tebal, kokoh, ada stretch",
+  c01: "lebih tipis dan ringan dibanding B-01",
+};
+
+const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "ALL SIZE"];
+const sizeRank = (size) => {
+  const i = SIZE_ORDER.indexOf(String(size).toUpperCase());
+  return i < 0 ? 99 : i;
+};
 
 function firstSentence(text) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
@@ -100,11 +119,16 @@ function mediaKeys(row, seriesDefault) {
 
 function buildMediaMap(rows, pick, seriesDefault) {
   const map = new Map();
+  // Kain dari entri sumber tiap kunci: foto/video entri kain C-01 tidak boleh dipakai produk kain B-01.
+  map.fab = new Map();
   for (const row of rows || []) {
     const value = String(pick(row?.data || {}) || "").trim();
     if (!value) continue;
     for (const key of mediaKeys(row, seriesDefault)) {
-      if (!map.has(key)) map.set(key, value);
+      if (!map.has(key)) {
+        map.set(key, value);
+        map.fab.set(key, kainNorm(row?.data?.fabric));
+      }
     }
   }
   return map;
@@ -125,20 +149,25 @@ export function buildAcademyVideoMap(rows) {
  * Cari media satu produk: warna dulu, lalu default seri.
  * Kosong kalau keduanya tidak ada (bot tidak mengirim media dan mengarahkan ke katalog).
  */
-export function lookupMedia(map, series, color) {
+export function lookupMedia(map, series, color, kain) {
   const seriesKey = mediaKey(series);
   if (!map || !seriesKey) return "";
   const colorKey = mediaKey(color);
   if (colorKey) {
-    const exact = map.get(`${seriesKey}|${colorKey}`);
-    if (exact) return exact;
+    const key = `${seriesKey}|${colorKey}`;
+    const exact = map.get(key);
+    const fab = map.fab?.get(key);
+    const kainProduk = kainNorm(kain);
+    // Kain entri sumber diketahui dan beda dengan kain produk: lewati (lebih baik tanpa foto daripada foto kain lain).
+    if (exact && !(fab && kainProduk && fab !== kainProduk)) return exact;
   }
   return map.get(`${seriesKey}|*`) || "";
 }
-export function buildProductText({ produkJson, varianJson, cari, kategori, limit, academyPhotos, academyVideos, academyProducts }) {
+export function buildProductText({ produkJson, varianJson, cari, kategori, kain, limit, academyPhotos, academyVideos, academyProducts, onRows }) {
   const q = String(cari || "").trim().toLowerCase();
   const kat = String(kategori || "").trim().toLowerCase();
   const max = Number(limit) || 5;
+  const kainFilter = kainNorm(kain) === "semua" ? "" : kainNorm(kain);
 
   const allItems = produkJson?.items || [];
   const publishedIds = new Set(allItems.filter((p) => p.is_published).map((p) => String(p.id)));
@@ -155,15 +184,17 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, limit
   const products = allItems.filter((p) => {
     if (!p.is_published && !isPendekOfPublished(p)) return false;
     if (kat && String(p.category || "").toLowerCase() !== kat) return false;
+    if (kainFilter && kainNorm(p.jenis_kain?.name || p.kain) !== kainFilter) return false;
     if (!q) return true;
     const hay = [p.name, p.series, p.category, p.jenis_kain?.name, p.colors]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
-    return hay.includes(q);
+    // Semua kata pencarian harus ada (urutan bebas): "superblack jiharkah" juga menemukan "Thobe Superblack C-01" series Jiharkah.
+    return q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
   });
 
-  if (!products.length) return "Tidak ada produk yang cocok.";
+  if (!products.length) return kainFilter ? `Tidak ada produk kain ${kain} yang cocok. Coba tanpa filter kain (kain: "semua").` : "Tidak ada produk yang cocok.";
 
   const byProduct = new Map();
   for (const v of varianJson?.items || []) {
@@ -182,6 +213,7 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, limit
   ];
   const requestedColor = allColors.find((color) => q.includes(color));
 
+  const rowsData = [];
   const rows = products.slice(0, max).map((p) => {
     const variants = byProduct.get(String(p.id)) || [];
     const rawColors = Array.isArray(p.colors) ? p.colors : String(p.colors || "").split(/[,/]/);
@@ -208,20 +240,36 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, limit
       }
     }
     const photoColor = colorForProduct || colorFromName;
-    const academyPhoto = lookupMedia(academyPhotos, seriesKey, photoColor);
-    const academyVideo = lookupMedia(academyVideos, seriesKey, photoColor);
-    const academy = academyProducts?.get(seriesKey) || academyProducts?.get(String(p.name || "").toLowerCase());
-    const academyInfo = academy?.customerPitch || firstSentence(academy?.description) || "";
+    const kainProduk = p.jenis_kain?.name || p.kain || "";
+    const academyPhoto = lookupMedia(academyPhotos, seriesKey, photoColor, kainProduk);
+    const academyVideo = lookupMedia(academyVideos, seriesKey, photoColor, kainProduk);
+    // Info Academy hanya dari entri yang cocok persis (nama + series) dan kainnya sama; dulu dicocokkan lewat series saja
+    // sehingga semua produk satu series memakai kalimat entri terakhir ("warna Cinnamon ... kain C-01").
+    const academy = academyProducts?.get(`${String(p.name || "").trim().toLowerCase()}|${String(p.series || "").trim().toLowerCase()}`);
+    const kainCocok = !academy?.fabric || !kainProduk || kainNorm(academy.fabric) === kainNorm(kainProduk);
+    const academyInfo = academy && kainCocok ? academy.customerPitch || firstSentence(academy.description) || "" : "";
+    const adaSemua = new Set();
+    const semuaUkuran = new Set();
     const colors = variants.map((v) => {
       const stock = v.stock_efektif || {};
-      const weights = v.weights || {};
-      const sizes = Object.entries(stock)
-        .map(([size, n]) => `${size} ${Number(n) || 0}${Number(weights[size]) > 0 ? `/${Number(weights[size])}g` : ""}`)
-        .join(" · ");
-      return `  ${v.color || "default"}: ${sizes || "-"}`;
+      const entries = Object.entries(stock).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]) || String(a[0]).localeCompare(String(b[0])));
+      const ada = entries.filter(([, n]) => Number(n) > 0).map(([size]) => size);
+      for (const [size] of entries) semuaUkuran.add(String(size).toUpperCase());
+      for (const size of ada) adaSemua.add(String(size).toUpperCase());
+      const sizes = entries.map(([size, n]) => `${size} ${Number(n) || 0}`).join(" · ");
+      return `  ${v.color || "default"}: ${sizes || "-"} => ${ada.length ? `ADA: ${ada.join(", ")}` : "HABIS SEMUA"}`;
+    });
+    rowsData.push({
+      id: String(p.id),
+      name: String(p.name || ""),
+      series: String(p.series || ""),
+      kain: String(kainProduk || ""),
+      category: String(p.category || ""),
+      ada: [...adaSemua],
+      semua: [...semuaUkuran],
     });
     return (
-      `• ${p.name}${p.series ? ` (${p.series})` : ""} — ${p.category || "-"} — kain ${p.jenis_kain?.name || p.kain || "-"} — ${rupiah(p.price)} — id:${p.id}` +
+      `• ${p.name}${p.series ? ` (${p.series})` : ""} — ${p.category || "-"} — kain ${kainProduk || "-"}${KAIN_HINT[kainNorm(kainProduk)] ? ` (${KAIN_HINT[kainNorm(kainProduk)]})` : ""} — ${rupiah(p.price)} — id:${p.id}` +
       `${Number(p.weight) > 0 ? ` — berat produk ${Number(p.weight)}g` : ""}` +
       `${academyPhoto ? ` — foto: ${academyPhoto}` : ""}` +
       `${academyVideo ? ` — video: ${academyVideo}` : ""}` +
@@ -231,9 +279,15 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, limit
     );
   });
 
+  onRows?.(rowsData);
+  const kainTampil = [...new Set(rowsData.map((r) => r.kain).filter(Boolean))];
+  const peringatan = kainTampil.length > 1
+    ? `\nPERHATIAN: hasil ini memuat kain ${kainTampil.join(" dan ")}. Produk kain berbeda punya stok BERBEDA walau namanya mirip. ` +
+      `Jawab ketersediaan HANYA dari baris kain yang diminta customer; kalau customer belum menyebut kain, tanya dulu atau sebut kainnya di jawaban.`
+    : "";
   return (
     `${Math.min(products.length, max)} dari ${products.length} produk cocok` +
-    `${q ? ` untuk "${cari}"` : ""} (stok = stok efektif):\n${rows.join("\n")}`
+    `${q ? ` untuk "${cari}"` : ""}${kainFilter ? ` (kain ${kain})` : ""} (stok = stok efektif; baca bagian "ADA:" untuk ukuran yang tersedia):\n${rows.join("\n")}${peringatan}`
   );
 }
 

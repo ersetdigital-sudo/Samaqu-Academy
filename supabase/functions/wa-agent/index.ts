@@ -34,6 +34,7 @@ import { ATURAN_UBAH_PESANAN } from './ubah-pesanan.ts';
 import { ATURAN_RESTOCK } from './restock.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
+import { pilihanSebagaiTeks, ringkasPilihan } from './pilihan-customer.ts';
 import { planRound } from './run-budget.ts';
 import type { ToolCallRecord } from './redact.ts';
 import { recordRunExtras, type ExtrasClient } from './run-extras.ts';
@@ -843,6 +844,10 @@ Deno.serve(async (req) => {
       [...(item.riwayat || []).flatMap((h: any) => [h.message, h.reply_text]), item.message].filter(Boolean).map(String),
     );
 
+    // Pilihan customer (warna/kain/series) dibaca kode dari tulisan customer, supaya tidak hilang saat ia menjawab singkat.
+    const tulisanCustomer = items.flatMap((item: any) => [...(item.riwayat || []).map((h: any) => h.message), item.message]).filter(Boolean).map(String).slice(-25);
+    ctx.pilihan = ringkasPilihan(tulisanCustomer);
+
     const question = items.map((item) => String(item.message || '')).join('\n').slice(0, 2000);
     ctx.adLead = looksLikeAdLead(question);
     const memory = await memoryContext(service);
@@ -858,6 +863,7 @@ Deno.serve(async (req) => {
       promoStatusContext(promoStatus),
       bonusStock,
       priceTable(ctx.priceRows || []),
+      pilihanSebagaiTeks(ctx.pilihan),
       // proof_url tidak perlu dikirim model: server mengisinya dari pesan bukti, dan
       // URL bertanda tangan yang panjang membuat markup kepotong.
       'ATURAN TEKNIS: closing cukup SATU panggilan catat_closing (sekaligus membuat draft Perlu Review dan mengabari admin; tool buat_draft_transaksi sudah tidak ada). Isi nomor, nominal, inbox_id pesan bukti, items (product_id dari cari_produk, color, size, quantity), nama, alamat lengkap, kecamatan, kota, provinsi, kode_pos, pesanan, kurir, ongkir (dan ongkir_asli kalau rekap_pesanan menyebutnya). Jangan sertakan proof_url atau free_cover_hanger — server yang mengisi.',

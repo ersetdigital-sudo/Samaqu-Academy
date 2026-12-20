@@ -48,6 +48,8 @@ import {
   type SenderRecent,
 } from './reply-guards.ts';
 import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
+import { cekKlaimStok, type StokRow } from './stok-guard.ts';
+import type { Pilihan } from './pilihan-customer.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
@@ -180,6 +182,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
         properties: {
           cari: { type: 'string', description: "Kata kunci nama/series/kain, mis. 'navy' atau 'jiharkah'" },
           kategori: { type: 'string', description: 'Thobe, Kandora, Koko, Vest, Kabak' },
+          kain: { type: 'string', description: "Filter kain, mis. 'B-01' atau 'C-01'. Isi dengan kain yang diminta customer; 'semua' = tanpa filter. Kain berbeda = stok berbeda." },
           limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Jumlah produk maksimal (default 5)' },
         },
       },
@@ -630,6 +633,10 @@ export interface ToolContext {
   proofs?: ProofIndex;
   /** Teks tulisan customer (batch + riwayat), untuk pagar kode pos/nama di catat_closing. */
   customerText?: string;
+  /** Baris stok dari semua cari_produk di run ini (untuk pagar klaim stok di kirim_wa). */
+  stokRows?: StokRow[];
+  /** Warna/kain/series yang sedang dibahas customer, dibaca kode dari chat. */
+  pilihan?: Pilihan;
 }
 
 export interface ToolResult {
@@ -762,18 +769,33 @@ export async function executeTool(
         } catch {
           // fallback ke foto katalog
         }
-        return {
-          text: buildProductText({
+        const kategoriArg = String(args.kategori || '');
+        // Kain: dari argumen model; kalau kosong dan customer sudah jelas menyebut SATU kain, pakai itu
+        // (hanya thobe/kandora, dan kembali ke tanpa filter kalau hasilnya kosong).
+        const kainArg = String(args.kain || '').trim();
+        const kainOtomatis =
+          !kainArg && ctx.pilihan?.kain.length === 1 && (!kategoriArg || /^(thobe|kandora)$/i.test(kategoriArg))
+            ? ctx.pilihan.kain[0]
+            : '';
+        const bangun = (kain: string) =>
+          buildProductText({
             produkJson,
             varianJson,
             cari: String(args.cari || ''),
-            kategori: String(args.kategori || ''),
+            kategori: kategoriArg,
+            kain,
             limit: Number(args.limit) || 5,
             academyPhotos,
             academyVideos,
             academyProducts,
-          }),
-        };
+            onRows: (baris: StokRow[]) => {
+              const sudah = new Set((ctx.stokRows || []).map((r) => r.id));
+              ctx.stokRows = [...(ctx.stokRows || []), ...baris.filter((r) => !sudah.has(r.id))];
+            },
+          });
+        let teks = bangun(kainArg || kainOtomatis);
+        if (kainOtomatis && /^Tidak ada produk kain/.test(teks)) teks = bangun('');
+        return { text: teks };
       }
 
       case 'cek_ongkir': {
@@ -1498,6 +1520,9 @@ export async function executeTool(
         if (kepanjangan) return { isError: true, text: kepanjangan };
         const hargaSalah = wrongPrice(pesan, ctx.chatLines || [], ctx.priceRows || []);
         if (hargaSalah) return { isError: true, text: hargaSalah };
+        // Klaim "masih ada" harus cocok dengan hasil cari_produk giliran ini (produk + series + kain + ukuran).
+        const klaimStok = cekKlaimStok(pesan, ctx.stokRows, ctx.pilihan);
+        if (!klaimStok.ok) return { isError: true, text: klaimStok.message };
         // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.
         if (pesanMenyuruhBayar(pesan)) {
           const diminta = permintaanTerakhir(ctx.chatLines || []);
