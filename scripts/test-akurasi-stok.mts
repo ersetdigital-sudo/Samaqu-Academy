@@ -235,4 +235,21 @@ await cek('teruskan_admin untuk Pre-Order membawa invoice PO yang sudah dikirim 
   assert.match(c.outbox[0].pesan, /Invoice Pre-Order yang dikirim ke customer/); assert.match(c.outbox[0].pesan, /INVOICE PESANAN PRE-ORDER SAMAQU/);
 });
 
+const { cekSeriesFotoTerakhir } = await import('../supabase/functions/wa-agent/reply-guards.ts');
+const { historyText } = await import('../supabase/functions/wa-agent/history.ts');
+const CAPTION_IMALAH = 'Bisa Ka, ini contoh model kerah kemeja dengan pin besi di kerahnya, series Imalah.';
+await cek('guard series foto: bilang foto tadi series Imron padahal captionnya Imalah -> ditolak', async () => {
+  const msg = cekSeriesFotoTerakhir('Iya Ka, yang tadi saya kirim itu contoh series Imron, kerah bulat dengan kancing diamond.', CAPTION_IMALAH);
+  assert.match(String(msg), /series Imalah/); assert.match(String(msg), /Jangan bilang foto itu series Imron/);
+});
+await cek('guard series foto: jawaban benar, tanpa caption, atau tanpa klaim series -> lolos', async () => {
+  assert.equal(cekSeriesFotoTerakhir('Bukan Ka, yang tadi saya kirim itu series Imalah, kerah kemeja dengan pin besi.', CAPTION_IMALAH), null);
+  assert.equal(cekSeriesFotoTerakhir('Iya Ka, yang tadi saya kirim itu series Imron.', undefined), null);
+  assert.equal(cekSeriesFotoTerakhir('Series Imron kerahnya bulat Ka.', CAPTION_IMALAH), null);
+});
+await cek('riwayat menandai balasan foto dan video', async () => {
+  const t = historyText({ riwayat: [{ message: 'mau liat', reply_text: CAPTION_IMALAH, reply_media_url: 'https://x/y.png' }, { message: 'video?', reply_text: 'Ini videonya Ka', reply_media_url: 'https://x/v.mp4' }, { message: 'oke', reply_text: 'Siap Ka' }] });
+  assert.match(t, /Kami: \[mengirim FOTO\] Bisa Ka/); assert.match(t, /Kami: \[mengirim VIDEO\] Ini videonya/); assert.match(t, /Kami: Siap Ka/);
+});
+
 console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);

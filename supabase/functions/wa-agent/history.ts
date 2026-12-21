@@ -30,6 +30,8 @@ export interface HistoryRow {
   id?: string | null;
   message?: string | null;
   reply_text?: string | null;
+  /** Balasan kami dikirim sebagai foto/video (caption = reply_text). */
+  reply_media_url?: string | null;
   media_key?: string | null;
   media_url?: string | null;
   created_at?: string | null;
@@ -54,7 +56,9 @@ export function historyText(item: { riwayat?: HistoryRow[] } | null | undefined)
         const idNote = media && h.id ? ` (lampiran gambar, inbox_id: ${h.id})` : '';
         parts.push(`    Customer: ${h.message || '[lampiran]'}${idNote}`);
       }
-      if (h.reply_text) parts.push(`    Kami: ${clipKeepTail(h.reply_text)}`);
+      // Tanda foto/video: tanpa ini caption terbaca seperti teks biasa dan "ini" dari customer tidak bisa dikaitkan ke fotonya.
+      const tandaMedia = h.reply_media_url ? (/\.mp4(?:\?|$)/i.test(String(h.reply_media_url)) ? '[mengirim VIDEO] ' : '[mengirim FOTO] ') : '';
+      if (h.reply_text) parts.push(`    Kami: ${tandaMedia}${clipKeepTail(h.reply_text)}`);
       return parts.join('\n');
     })
     .filter(Boolean);

@@ -45,6 +45,23 @@ export function isRepeatPhoto(url: string, recent: SenderRecent | undefined, jus
 }
 
 
+/**
+ * Foto terakhir yang kami kirim punya caption "series Y". Kalau balasan baru bilang foto yang tadi dikirim itu series Z
+ * (Z beda dari Y), tolak (21 Des 2026: customer bertanya "ini yg imron?" soal foto Imalah, bot menjawab "iya, series Imron").
+ * Fail-open: tanpa caption atau tanpa kata series di keduanya, tidak ada yang ditolak.
+ */
+export function cekSeriesFotoTerakhir(pesan: string, captionFoto: string | undefined): string | null {
+  const caption = String(captionFoto || '');
+  const asli = caption.match(/series\s+([a-z]+)/i)?.[1];
+  if (!asli) return null;
+  const klaim = String(pesan || '').match(/(?:tadi|barusan)[^.!?\n]{0,40}(?:kirim|lihat)[^.!?\n]{0,60}series\s+([a-z]+)/i)?.[1];
+  if (!klaim || klaim.toLowerCase() === asli.toLowerCase()) return null;
+  return (
+    `[CEK FOTO] Foto terakhir yang kami kirim captionnya: "${caption.replace(/\s+/g, ' ').trim().slice(0, 160)}" (series ${asli}). ` +
+    `Jangan bilang foto itu series ${klaim}. Kalau customer bertanya apakah foto itu series ${klaim}, jawab jujur: bukan, itu series ${asli}, lalu sebut ciri ${klaim} kalau perlu.`
+  );
+}
+
 /** Satu kalimat pendek yang wajib menyertai tawaran kain C-01 (lebih tipis dari B-01). */
 export const CATATAN_C01 = 'Kain C-01 ini lebih tipis dari B-01 ya Ka.';
 

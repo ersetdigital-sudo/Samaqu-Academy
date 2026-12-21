@@ -37,6 +37,7 @@ import { findStockShortages, stockShortageText } from './stock-guard.ts';
 import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
+  cekSeriesFotoTerakhir,
   denganCatatanC01,
   dropRepeatGreeting,
   isRepeatPhoto,
@@ -644,6 +645,8 @@ export interface ToolContext {
   stokRows?: StokRow[];
   /** Warna/kain/series yang sedang dibahas customer, dibaca kode dari chat. */
   pilihan?: Pilihan;
+  /** Caption foto/video terakhir yang kami kirim ke customer ini (dari riwayat), untuk guard series foto. */
+  fotoTerakhir?: string;
   /** URL foto kain (dari info_bahan) -> kode kainnya, supaya foto tidak diberi caption kain lain. */
   fotoKain?: Map<string, string>;
 }
@@ -1572,6 +1575,8 @@ export async function executeTool(
         if (!klaimStok.ok) return { isError: true, text: klaimStok.message };
         const klaimPo = cekPreorder(pesan, ctx.stokRows, ctx.pilihan);
         if (!klaimPo.ok) return { isError: true, text: klaimPo.message };
+        const seriesFoto = cekSeriesFotoTerakhir(pesan, ctx.fotoTerakhir);
+        if (seriesFoto) return { isError: true, text: seriesFoto };
         // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
         pesan = denganCatatanC01(pesan, [...(ctx.chatLines || []), ...ctx.outbox.map((o: any) => String(o.pesan || ''))], Boolean(mediaUrl));
         // Pesan yang menyuruh transfer/menyebut total tidak boleh keluar kalau rekap terakhir tidak memuat barang yang diminta.

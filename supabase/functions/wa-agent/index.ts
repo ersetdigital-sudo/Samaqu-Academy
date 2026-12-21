@@ -849,6 +849,13 @@ Deno.serve(async (req) => {
     // Pilihan customer (warna/kain/series) dibaca kode dari tulisan customer, supaya tidak hilang saat ia menjawab singkat.
     const tulisanCustomer = items.flatMap((item: any) => [...(item.riwayat || []).map((h: any) => h.message), item.message]).filter(Boolean).map(String).slice(-25);
     ctx.pilihan = ringkasPilihan(tulisanCustomer);
+    // Caption foto/video terakhir yang kami kirim (dari riwayat), untuk guard series foto.
+    ctx.fotoTerakhir = items
+      .flatMap((item: any) => item.riwayat || [])
+      .filter((h: any) => h.reply_media_url && h.reply_text)
+      .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+      .map((h: any) => String(h.reply_text))
+      .pop();
 
     const question = items.map((item) => String(item.message || '')).join('\n').slice(0, 2000);
     ctx.adLead = looksLikeAdLead(question);
