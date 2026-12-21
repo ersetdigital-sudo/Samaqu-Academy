@@ -156,12 +156,16 @@ export async function lengkapiKodePos(
   customerText: string,
   adaGambarLain: boolean,
   cari: (city: string, district: string, village: string) => Promise<unknown>,
-): Promise<{ kodePos: string; customerText: string } | null> {
+  /** Seluruh isi chat (customer + kami). Dipakai untuk tahu apakah kode hasil cari sudah ditanyakan ke customer. */
+  semuaChat = '',
+): Promise<{ kodePos: string; customerText: string; perluKonfirmasi: boolean } | null> {
   const text = String(customerText || '');
   const model = String(args?.kode_pos ?? '').trim();
   if (/^\d{5}$/.test(model) && (adaGambarLain || !text.trim() || new RegExp(`(?<!\\d)${model}(?!\\d)`).test(text))) return null;
 
-  const kelurahan = String(args?.kelurahan ?? '').trim();
+  // Model sering lupa mengisi kelurahan: ambil dari tulisan alamat customer ("desa Keling, kecamatan ...").
+  const dariTeks = text.match(/\b(?:desa|kelurahan|kel|ds)\.?\s*:?\s*([a-z0-9' ]+?)(?=\s*(?:[,\n;]|\bkec\b|\bkecamatan\b|\brt\b|\brw\b|$))/i)?.[1]?.trim() || '';
+  const kelurahan = String(args?.kelurahan ?? '').trim() || dariTeks;
   const kata = normalisasi(kelurahan.replace(/^(desa|kelurahan|kel\.?|ds\.?)\s+/i, '')).replace(/\//g, ' ').split(' ').filter(Boolean);
   if (!kata.length) return null;
   // Gambar (screenshot alamat) tidak terbaca sebagai teks, jadi kelurahan dari gambar ikut sah.
@@ -172,7 +176,10 @@ export async function lengkapiKodePos(
     if (!Array.isArray(hasil) || hasil.length !== 1 || !/^\d{5}$/.test(String(hasil[0]))) return null;
     const kodePos = String(hasil[0]);
     // Teks kosong tetap kosong (fail-open); selain itu kode hasil cari dianggap sah oleh pagar.
-    return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text };
+    // Customer tidak bilang "tidak tahu" dan kode ini belum pernah kami tanyakan: bot wajib bertanya dulu.
+    const tidakTahu = /\b(?:ngga|nggak|gak|ga|tidak|nda|belum)\s*(?:tau|tahu|ingat|hafal)\b/i.test(text);
+    const perluKonfirmasi = text.trim() !== '' && !tidakTahu && !new RegExp(`(?<!\\d)${kodePos}(?!\\d)`).test(semuaChat);
+    return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text, perluKonfirmasi };
   } catch {
     return null;
   }

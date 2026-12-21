@@ -112,6 +112,20 @@ test('K5. teks customer kosong tetap kosong (fail-open tidak berubah)', async ()
   assert.equal((await lengkapiKodePos(ARGS, '', false, satu))?.customerText, '');
 });
 
+test('K6. alamat "desa Keling, kecamatan kepung" tanpa kelurahan di argumen => kelurahan diambil dari teks, wajib konfirmasi dulu', async () => {
+  const teks = 'Penerima:Budi\nAlamat:desa Keling,kecamatan kepung,Kabupaten Kediri';
+  const args = { nama: 'Budi', kode_pos: 'tidak tahu', kecamatan: 'Kepung', kota: 'Kabupaten Kediri' };
+  const r = await lengkapiKodePos(args, teks, false, async (_c, _d, v) => (v.toLowerCase() === 'keling' ? ['64293'] : []), teks);
+  assert.equal(r?.kodePos, '64293');
+  assert.equal(r?.perluKonfirmasi, true);
+  // Sesudah bot menanyakan kodenya di chat, dianggap terkonfirmasi.
+  const r2 = await lengkapiKodePos(args, teks, false, async () => ['64293'], `${teks}\nKode posnya 64293 ya Ka, sudah benar?`);
+  assert.equal(r2?.perluKonfirmasi, false);
+  // Customer bilang tidak tahu: tidak perlu konfirmasi ulang.
+  const r3 = await lengkapiKodePos(args, `${teks}\nkode pos ngga tau`, false, async () => ['64293'], '');
+  assert.equal(r3?.perluKonfirmasi, false);
+});
+
 // ── fail-open ──
 test('11. teks customer kosong/tidak ada => TIDAK ada yang ditolak (fail-open)', () => {
   assert.deepEqual(findUngroundedClosingData({ nama: '-', kode_pos: '-' }, ''), []);

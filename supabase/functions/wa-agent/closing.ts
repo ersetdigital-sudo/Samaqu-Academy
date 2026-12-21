@@ -259,7 +259,16 @@ export async function runClosing(
   const adaGambarLain = [...(ctx.proofs?.mediaIds || [])].some((id) => id !== String(args.inbox_id || '').trim());
   let teksCustomer = ctx.customerText || '';
   const dicari = await lengkapiKodePos(args, teksCustomer, adaGambarLain, async (city, district, village) =>
-    (await deps.opsFetch(`/api/ops/wilayah?${new URLSearchParams({ city, district, village })}`))?.postal_codes);
+    (await deps.opsFetch(`/api/ops/wilayah?${new URLSearchParams({ city, district, village })}`))?.postal_codes, (ctx.chatLines || []).join('\n'));
+  if (dicari?.perluKonfirmasi) {
+    return {
+      isError: true,
+      text:
+        `Kode pos belum ada di tulisan customer, tapi hasil cari dari alamatnya: ${dicari.kodePos}. Closing BELUM tercatat, jadi JANGAN menulis "sudah kami terima" atau kalimat sejenis. ` +
+        `Balas customer dengan satu pertanyaan konfirmasi, mis. "Ka, kode pos Desa ... ${dicari.kodePos} ya, sudah benar?". ` +
+        'Kalau customer membenarkan atau memberi kode lain, panggil catat_closing lagi (kode_pos "tidak tahu" + kelurahan, atau kode dari customer). Setelah berhasil, baru balas bahwa bukti sudah diterima.',
+    };
+  }
   if (dicari) {
     const catatan = `Kode pos ${dicari.kodePos} hasil cari dari kelurahan (bukan dari customer), mohon dicek`;
     teksCustomer = dicari.customerText;
