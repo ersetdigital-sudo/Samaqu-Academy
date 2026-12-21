@@ -153,6 +153,8 @@ function cleanForCustomer(text: string): string {
   // JANGAN pernah kirim markup tool ke customer. Model kadang menulis
   // <tool_call>/<parameter> sebagai teks biasa; itu internal, bukan balasan.
   if (/<tool_call|<function=|<\/?parameter|<parameter=/i.test(text)) return '';
+  // Catatan model untuk dirinya sendiri ("Sudah saya balas: ...", "Sudah dibalas ke ...") bukan balasan customer.
+  if (/^\s*sudah\s+(?:saya\s+)?(?:balas|dibalas)\b/i.test(text)) return '';
   const lines = String(text || '').split(/\r?\n/);
   const cut = lines.findIndex((line) =>
     /^\s*(\d+\s+nomor ditangani|laporan\s*:)/i.test(line),

@@ -219,6 +219,10 @@ await cek('warna boleh PO kosong di ukuran diminta tapi tidak menawarkan PO -> d
   const benar = await kirim('Superblack Jiharkah size L lagi kosong Ka, tapi bisa pre-order. Prosesnya 21 hari.\n\nMau yang kerah bulat atau kerah kemeja Ka?', rowsSB, poCtx);
   assert.equal(benar.isError, undefined);
 });
+await cek('"pre-order tidak bisa dibatalkan" bukan klaim PO tidak tersedia -> lolos', async () => {
+  const r = await kirim('Baik Ka, Broken White Jiharkah size L lagi kosong, jadi lewat pre-order. Prosesnya 21 hari. Pesanan pre-order tidak bisa dibatalkan ya Ka. Mau saya siapkan pre-order-nya Ka?', rowsSB, poCtx);
+  assert.equal(r.isError, undefined);
+});
 await cek('warna yang tidak boleh PO (Navy) kosong -> tidak dipaksa PO', async () => {
   const rows = [{ id: 'n', name: 'Thobe Navy', series: 'Jiharkah', kain: 'B-01', category: 'Thobe', po: false, ada: ['M'], semua: ['M', 'L'] }];
   const r = await kirim('Navy Jiharkah size L lagi kosong Ka. Yang M masih ada.', rows, { warna: ['Navy'], kain: ['B-01'], series: [] });
