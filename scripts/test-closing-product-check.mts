@@ -35,4 +35,27 @@ assert.match(benar.text, /Database Academy tidak tersedia/);
 const gagal = await runClosing(args, { dry: false }, deps(async () => { throw new Error('jaringan'); }));
 assert.match(gagal.text, /Database Academy tidak tersedia/);
 
+// rekap WA ke admin: closing bot = terkirim; closing dari Asisten = dilewati, kecuali draft gagal dibuat
+const service = {
+  from: () => {
+    const q: any = { data: [], error: null, maybeSingle: async () => ({ data: null, error: null }) };
+    for (const k of ['select', 'eq', 'gte', 'limit', 'insert', 'update']) q[k] = () => q;
+    return q;
+  },
+};
+const rekapTerkirim = async (dariAdmin: boolean, draftGagal: boolean) => {
+  let kirim = 0;
+  const opsFetch = async (path: string, init?: any) => {
+    if (path === '/api/ops/wa-inbox' && JSON.parse(init?.body || '{}').target === '0800') kirim += 1;
+    if (path === '/api/ops/perlu-review' && draftGagal) throw new Error('draft ditolak');
+    return path === '/api/ops/products' ? katalog() : {};
+  };
+  const hasil = await runClosing({ ...args, items: [{ ...args.items[0], product_id: 'thobe-deep-maroon-nahawand' }] }, { dry: false, service, dariAdmin }, { ...deps(katalog), opsFetch });
+  assert.match(hasil.text, /Closing tercatat/);
+  return kirim;
+};
+assert.equal(await rekapTerkirim(false, false), 1);
+assert.equal(await rekapTerkirim(true, false), 0);
+assert.equal(await rekapTerkirim(true, true), 1);
+
 console.log('closing product check: semua lulus');

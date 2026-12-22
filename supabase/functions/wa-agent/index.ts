@@ -563,7 +563,7 @@ async function closingAdmin(req: Request) {
     const body = await req.json();
     const result = await runClosing(
       body?.args || {},
-      { dry: body?.dry === true, service: serviceClient() },
+      { dry: body?.dry === true, service: serviceClient(), dariAdmin: true },
       { opsFetch, adminWa: ADMIN_WA, decideBonus, rupiah: (v) => 'Rp' + Number(v || 0).toLocaleString('id-ID') },
     );
     console.log('[WA-AGENT] closing oleh admin:', email, result.isError ? 'ditolak' : 'ok');

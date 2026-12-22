@@ -36,6 +36,8 @@ export interface ClosingContext {
   proofs?: { mediaIds: Set<string> };
   /** Isi chat (lama -> baru); dipakai membaca total rekap untuk pagar nominal. Kosong = pagar nominal dilewati (fail-open). */
   chatLines?: string[];
+  /** Diinput admin lewat Asisten panel: rekap WA ke admin dilewati (ia sudah tahu), kecuali draft gagal dibuat. */
+  dariAdmin?: boolean;
 }
 
 type DraftResult = 'saved' | 'duplicate' | 'failed';
@@ -340,6 +342,7 @@ export async function runClosing(
     // Closing sudah tercatat tanpa bukti. Kalau bukti sekarang ada, tempel + kirim FOTO saja.
     if (proofUrl && !duplicate.proof_url) {
       await ctx.service.from('wa_closings').update({ proof_url: proofUrl }).eq('id', duplicate.id);
+      if (ctx.dariAdmin) return { text: `Closing ${nomor} sudah tercatat; bukti transfer ditambahkan.` };
       try {
         await deps.opsFetch('/api/ops/wa-inbox', {
           method: 'POST',
@@ -377,7 +380,8 @@ export async function runClosing(
   if (write.error) return { isError: true, text: `Gagal catat closing: ${write.error.message}` };
 
   const draft = await saveDraft(args, nomor, proofUrl, deps);
-  await notifyAdmin(args, nomor, nominal, proofUrl, draft.result, deps);
+  if (!ctx.dariAdmin || draft.result === 'failed') await notifyAdmin(args, nomor, nominal, proofUrl, draft.result, deps);
+  // Tetap diisi walau rekap dilewati: penanda ini mencegah closing yang sama diproses dua kali.
   await ctx.service
     .from('wa_closings')
     .update({ admin_notified_at: new Date().toISOString() })
@@ -389,6 +393,6 @@ export async function runClosing(
     };
   }
   return {
-    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}, admin sudah dikabari: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}`,
+    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}${ctx.dariAdmin ? '' : ', admin sudah dikabari'}: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}`,
   };
 }
