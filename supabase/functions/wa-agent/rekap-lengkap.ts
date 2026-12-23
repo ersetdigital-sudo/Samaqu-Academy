@@ -28,8 +28,19 @@ export function rekapMemuat(p: Permintaan, items: any[], products: Map<string, a
   });
 }
 
-export const hanyaCover = (items: any[]): boolean =>
-  (items || []).length > 0 && items.every((i) => /^cover/i.test(String(i?.product_id || '')));
+const KATEGORI_BAJU = ['thobe', 'kandora', 'koko', 'vest'];
+
+/** Semua item rekap hanya tambahan (cover, kabak, jasa), tanpa baju. Produk tak dikenal dianggap baju (fail-open). */
+export const tanpaBaju = (items: any[], products: Map<string, any>): boolean =>
+  (items || []).length > 0 && items.every((i) => {
+    const prod = products.get(String(i?.product_id || ''));
+    return Boolean(prod) && !KATEGORI_BAJU.includes(norm(prod.category));
+  });
+
+/** Potong panjang tanpa baju di rekap = baju yang dipotong hilang (kasus 24 Des 2026: Thobe Rp399.000 tidak tertagih). */
+export const potongTanpaBaju = (items: any[], products: Map<string, any>, potongPanjang: unknown): boolean =>
+  tanpaBaju(items, products) &&
+  (Boolean(String(potongPanjang || '').trim()) || items.some((i) => String(i?.product_id || '') === 'jasa-potong-panjang'));
 
 /** Teks rekap terakhir yang pernah dikirim bot di chat. Pembuka lama ("ini rekap pesanannya") dan baru ("ini rinciannya ya Ka") dikenali. */
 export const PEMBUKA_REKAP = /ini rekap pesanannya|ini rinciannya ya/i;
@@ -52,6 +63,13 @@ export const pesanRekapKurang = (p: Permintaan) =>
   'Kalau customer masih menginginkannya, masukkan ke items dan susun ulang rekap. ' +
   'Kalau customer sudah mengganti atau membatalkannya, ulangi panggilan dan sebut perubahannya dengan jelas ke customer. Jangan menyuruh transfer dengan total yang tidak memuat barang utamanya.';
 
-export const pesanHanyaCover =
-  'Rekap ini hanya berisi Cover & Hanger. Cover hanya tambahan: tanyakan barang utamanya (thobe/kandora/koko/vest) dulu. ' +
-  'Kalau customer memang hanya ingin cover, ulangi panggilan dan tulis jelas bahwa pesanannya hanya cover.';
+export const pesanTanpaBaju =
+  'Rekap ini hanya berisi barang tambahan (Cover & Hanger, Kabak, atau jasa), tanpa baju. Baca lagi chatnya: kalau customer juga ' +
+  'memesan baju (thobe/kandora/koko/vest), masukkan ke items. Kalau belum jelas, tanyakan barang utamanya dulu. ' +
+  'Kalau customer memang hanya ingin barang tambahan ini, ulangi panggilan dan tulis jelas isi pesanannya ke customer.';
+
+export const pesanPotongTanpaBaju =
+  'DITOLAK: ada potong panjang tetapi tidak ada baju di items, jadi baju yang dipotong belum tertagih. ' +
+  'Baca lagi chatnya dan masukkan bajunya (thobe/kandora/koko/vest) ke items. Kalau tidak yakin baju dan ukurannya yang mana, ' +
+  'tanyakan ke customer. Kalau customer hanya ingin jasa potong untuk baju yang sudah dibeli, panggil teruskan_admin. ' +
+  'Jangan mengirim total atau rekening dulu.';

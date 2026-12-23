@@ -34,7 +34,7 @@ function rekeningBaris(): string[] {
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing, fotoContohBerwarna } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
-import { hanyaCover, labelPermintaan, pesanHanyaCover, pesanMenyuruhBayar, pesanRekapKurang, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from './rekap-lengkap.ts';
+import { labelPermintaan, pesanMenyuruhBayar, pesanPotongTanpaBaju, pesanRekapKurang, pesanTanpaBaju, permintaanTerakhir, potongTanpaBaju, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat, tanpaBaju } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
   cekSeriesFotoTerakhir,
@@ -942,9 +942,11 @@ export async function executeTool(
           ctx.rekapWarned.add(`rekap|${labelPermintaan(diminta)}`);
           return { isError: true, text: pesanRekapKurang(diminta) };
         }
-        if (hanyaCover(items) && !ctx.rekapWarned.has('cover-saja')) {
-          ctx.rekapWarned.add('cover-saja');
-          return { isError: true, text: pesanHanyaCover };
+        // Selalu ditolak (bukan sekali): tidak bergantung pada riwayat chat yang terbaca.
+        if (potongTanpaBaju(items, products, args.potong_panjang)) return { isError: true, text: pesanPotongTanpaBaju };
+        if (tanpaBaju(items, products) && !ctx.rekapWarned.has('tanpa-baju')) {
+          ctx.rekapWarned.add('tanpa-baju');
+          return { isError: true, text: pesanTanpaBaju };
         }
 
         const lines: RekapLine[] = [];

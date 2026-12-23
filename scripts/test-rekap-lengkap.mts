@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hanyaCover, pesanMenyuruhBayar, permintaanTerakhir, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat } from '../supabase/functions/wa-agent/rekap-lengkap.ts';
+import { pesanMenyuruhBayar, permintaanTerakhir, potongTanpaBaju, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat, tanpaBaju } from '../supabase/functions/wa-agent/rekap-lengkap.ts';
 import { denganDataLama } from '../supabase/functions/wa-agent/closing-guard.ts';
 
 const chat = [
@@ -10,13 +10,25 @@ const chat = [
 const p = permintaanTerakhir(chat)!;
 assert.deepEqual(p, { name: 'Thobe Deep Maroon', series: 'Jiharkah', size: 'M' });
 const products = new Map<string, any>([
-  ['thobe-deep-maroon-jiharkah', { name: 'Thobe Deep Maroon', series: 'Jiharkah' }],
-  ['cover-hanger', { name: 'Cover & Hanger', series: '' }],
+  ['thobe-deep-maroon-jiharkah', { name: 'Thobe Deep Maroon', series: 'Jiharkah', category: 'Thobe' }],
+  ['cover-hanger', { name: 'Cover & Hanger', series: '', category: 'Cover & Hanger' }],
+  ['kabak', { name: 'Kabak', series: 'Kabak', category: 'Kabak' }],
+  ['jasa-potong-panjang', { name: 'Jasa Potong Panjang', series: '', category: 'Jasa' }],
 ]);
 assert.equal(rekapMemuat(p, [{ product_id: 'cover-hanger' }], products), false);
 assert.equal(rekapMemuat(p, [{ product_id: 'cover-hanger' }, { product_id: 'thobe-deep-maroon-jiharkah' }], products), true);
-assert.equal(hanyaCover([{ product_id: 'cover-hanger' }]), true);
-assert.equal(hanyaCover([{ product_id: 'cover-hanger' }, { product_id: 'thobe-deep-maroon-jiharkah' }]), false);
+const cover = { product_id: 'cover-hanger' };
+const kabak = { product_id: 'kabak' };
+const thobe = { product_id: 'thobe-deep-maroon-jiharkah' };
+assert.equal(tanpaBaju([cover], products), true);
+assert.equal(tanpaBaju([cover, kabak], products), true);
+assert.equal(tanpaBaju([cover, thobe], products), false);
+assert.equal(tanpaBaju([{ product_id: 'tidak-dikenal' }], products), false);
+// kasus 24 Des 2026: Kabak + potong 8 cm tanpa Thobe
+assert.equal(potongTanpaBaju([kabak], products, 'dipotong 8 cm'), true);
+assert.equal(potongTanpaBaju([kabak, { product_id: 'jasa-potong-panjang' }], products, ''), true);
+assert.equal(potongTanpaBaju([kabak, thobe], products, 'dipotong 8 cm'), false);
+assert.equal(potongTanpaBaju([kabak], products, ''), false);
 assert.equal(permintaanTerakhir(['halo kak']), null);
 
 const rekapKurang = 'Siap Ka, ini rekap pesanannya:\n\nCover & Hanger ALL SIZE x1 - Rp35.000\nTotal Rp63.500';
