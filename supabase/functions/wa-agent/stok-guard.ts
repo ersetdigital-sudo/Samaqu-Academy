@@ -161,3 +161,35 @@ export function cekPreorder(pesan: string, rows: StokRow[] | undefined, pilihan:
   }
   return { ok: true };
 }
+
+/**
+ * Bot menyebut Pre-Order untuk ukuran yang sebenarnya ada (kasus 24 Des 2026: M kosong, disarankan XS yang stoknya 5, tapi
+ * tetap ditulis "size XS pre-order"). Sengaja sempit: satu kalimat harus memuat warna, SATU ukuran, dan pre-order, tanpa
+ * kata kosong/habis/masih ada; semua baris stok yang cocok harus punya ukuran itu. Selain itu dianggap benar.
+ * Pemanggil menahan sekali per run: Pre-Order tetap sah kalau jumlah yang diminta melebihi stok atau pesanannya sudah berjalan.
+ */
+export function poPadahalReady(pesan: string, rows: StokRow[] | undefined): string {
+  for (const s of String(pesan || '').split(/[.!?\n]+/)) {
+    if (!SEBUT_PO.test(s) || /\b(?:kosong|habis|masih ada|ready|bukan|belum perlu|nggak perlu|tidak perlu)\b/i.test(s)) continue;
+    const ukuran = ukuranDiKalimat(s);
+    const lower = s.toLowerCase();
+    const warna = WARNA_PO.filter((w) => lower.includes(w.toLowerCase()));
+    if (ukuran.length !== 1 || warna.length !== 1 || kainDariTeks(s).some((k) => k.startsWith('C'))) continue;
+    const series = SERIES.filter((x) => new RegExp(`\\b${x}\\b`, 'i').test(s));
+    const kain = kainDariTeks(s)[0] || '';
+    const baris = (rows || []).filter(
+      (r) =>
+        r.po &&
+        r.name.toLowerCase().includes(warna[0].toLowerCase()) &&
+        (!series.length || series.some((x) => x.toLowerCase() === r.series.toLowerCase())) &&
+        (!kain || kainNorm(r.kain) === kainNorm(kain)),
+    );
+    if (!baris.length || !baris.every((r) => r.ada.includes(ukuran[0]))) continue;
+    return (
+      `[CEK PO: ${warna[0]}${series.length ? ` ${series.join('/')}` : ''} size ${ukuran[0]}] Ukuran ini ADA stoknya, bukan pre-order. ` +
+      'Pesan BELUM terkirim. Tulis ulang: ukurannya ready dan bisa langsung diproses, tanpa menunggu 21 hari. ' +
+      'Kecuali jumlah yang diminta melebihi stok, atau ini pesanan Pre-Order yang sudah berjalan: kirim ulang apa adanya.'
+    );
+  }
+  return '';
+}

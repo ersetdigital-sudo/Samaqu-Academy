@@ -52,7 +52,7 @@ import {
   type SenderRecent,
 } from './reply-guards.ts';
 import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
-import { cekKlaimStok, cekPreorder, type StokRow } from './stok-guard.ts';
+import { cekKlaimStok, cekPreorder, poPadahalReady, type StokRow } from './stok-guard.ts';
 import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
@@ -1640,6 +1640,12 @@ export async function executeTool(
         if (!klaimStok.ok) return { isError: true, text: klaimStok.message };
         const klaimPo = cekPreorder(pesan, ctx.stokRows, ctx.pilihan);
         if (!klaimPo.ok) return { isError: true, text: klaimPo.message };
+        ctx.rekapWarned ??= new Set<string>();
+        const poSalah = ctx.rekapWarned.has('po-ready') ? '' : poPadahalReady(pesan, ctx.stokRows);
+        if (poSalah) {
+          ctx.rekapWarned.add('po-ready');
+          return { isError: true, text: poSalah };
+        }
         const seriesFoto = cekSeriesFotoTerakhir(pesan, ctx.fotoTerakhir);
         if (seriesFoto) return { isError: true, text: seriesFoto };
         // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
