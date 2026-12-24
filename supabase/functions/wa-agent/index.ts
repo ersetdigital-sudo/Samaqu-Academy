@@ -16,7 +16,7 @@ import {
   type ToolChatMessage,
 } from '../_shared/mimo-tools.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
-import { ADMIN_WA, decideBonus, executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
+import { ADMIN_WA, catatanAktif, decideBonus, executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
 import { runClosing } from './closing.ts';
 import { adminDariProxy } from './admin-auth.ts';
 import { bonusStockContext } from './cover-stock.ts';
@@ -32,6 +32,7 @@ import { customerTextFrom, iyaSesudahPenutup, mengakuTerimaBukti } from './closi
 import { ATURAN_BUKTI_DULUAN } from './bukti-duluan.ts';
 import { ATURAN_UBAH_PESANAN } from './ubah-pesanan.ts';
 import { ATURAN_RESTOCK } from './restock.ts';
+import { ATURAN_CATATAN, bacaCatatan, catatanSebagaiTeks } from './catatan-pesanan.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
 import { pilihanSebagaiTeks, ringkasPilihan } from './pilihan-customer.ts';
@@ -685,8 +686,12 @@ Deno.serve(async (req) => {
         sender_name: nama,
         message: pesan,
         media_url: mediaUrl || null,
-        riwayat: [],
+        // Hanya mode uji: percakapan sebelumnya, supaya chat panjang bisa disimulasikan.
+        riwayat: dry && Array.isArray(body.riwayat) ? body.riwayat.slice(-13) : [],
       }];
+      if (dry && body.catatan && typeof body.catatan === 'object') {
+        ctx.catatan = { data: body.catatan as any, updated_at: new Date().toISOString(), closed_at: null };
+      }
       // Di mode tes, inbox_id tidak didaftarkan supaya model mengirim tanpa inbox_id.
       if (dry) ctx.senders.set(id, pengirim);
     } else {
@@ -883,6 +888,7 @@ Deno.serve(async (req) => {
       ATURAN_BUKTI_DULUAN,
       ATURAN_UBAH_PESANAN,
       ATURAN_RESTOCK,
+      catatanAktif() ? ATURAN_CATATAN : '',
       WA_AGENT_RULES,
       // Waktu SENGAJA di paling akhir: cache prompt mencocokkan dari depan, jadi bagian
       // yang berubah tiap menit harus ditaruh paling belakang. Dulu baris ini paling atas,
@@ -962,7 +968,22 @@ Deno.serve(async (req) => {
         console.error('pesanan website tidak terbaca', error);
       }
     }
-    const userText = `${prefix}${imageNote}${websiteNote}${inboxPrompt(items)}`;
+    // Catatan pesanan di pesan user (bukan system) supaya cache prompt tidak batal. Gagal baca = jalan seperti biasa.
+    let dilepasAdmin: string | null = null;
+    const catatanSender = normPhone(items[0]?.sender);
+    if (!dry && !testMode && catatanAktif()) {
+      try {
+        ctx.catatan = await bacaCatatan(service, catatanSender);
+        if (ctx.catatan) {
+          const { data } = await service.from('wa_handover').select('released_at').eq('sender', String(items[0]?.sender || '')).maybeSingle();
+          dilepasAdmin = (data as { released_at?: string } | null)?.released_at || null;
+        }
+      } catch (error) {
+        console.error('[CATATAN] tidak terbaca:', errorMessage(error));
+      }
+    }
+    const catatanTeks = catatanAktif() ? catatanSebagaiTeks(ctx.catatan, dilepasAdmin) : '';
+    const userText = `${prefix}${imageNote}${websiteNote}${catatanTeks}${inboxPrompt(items)}`;
     trace.context(userText);
     if (droppedImages > 0) trace.event(`${droppedImages} lampiran gambar tidak bisa diunduh (kedaluwarsa), tidak dikirim ke model`);
     const messages: ToolChatMessage[] = [
@@ -1220,6 +1241,7 @@ Deno.serve(async (req) => {
       tools: toolNames,
       outbox: ctx.outbox,
       answer: dry ? answer : undefined,
+      ...(dry ? { catatan: ctx.catatan?.data ?? null, banding: ctx.banding ?? null } : {}),
       leftover,
     });
   } catch (error) {

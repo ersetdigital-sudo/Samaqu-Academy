@@ -34,6 +34,7 @@ function rekeningBaris(): string[] {
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing, fotoContohBerwarna } from './media-pairing.ts';
 import { findStockShortages, stockShortageText } from './stock-guard.ts';
+import { bandingInvoice, gabungCatatan, masihBerlaku, pesananBaruDitutup, SKEMA_PESANAN, type BarisCatatan } from './catatan-pesanan.ts';
 import { labelPermintaan, pesanMenyuruhBayar, pesanPotongTanpaBaju, pesanRekapKurang, pesanTanpaBaju, permintaanTerakhir, potongTanpaBaju, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat, tanpaBaju } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
@@ -550,6 +551,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
               'Nama produk di pesan/caption HARUS sama dengan produk pada URL itu (foto kandora-navy = caption Kandora Navy);' +
               'satu panggilan = satu foto dengan caption-nya sendiri.',
           },
+          pesanan_customer: SKEMA_PESANAN,
         },
         required: ['nomor', 'pesan'],
       },
@@ -649,11 +651,68 @@ export interface ToolContext {
   fotoTerakhir?: string;
   /** URL foto kain (dari info_bahan) -> kode kainnya, supaya foto tidak diberi caption kain lain. */
   fotoKain?: Map<string, string>;
+  /** Catatan pesanan customer run ini (wa_order_notes); lihat catatan-pesanan.ts. */
+  catatan?: BarisCatatan | null;
+  /** Closing sudah tercatat di run ini: pesan penutup tidak boleh membuka catatan lagi. */
+  catatanDitutup?: boolean;
+  /** Hasil banding invoice terakhir (hanya untuk diperiksa di mode dry). */
+  banding?: string[];
 }
 
 export interface ToolResult {
   text: string;
   isError?: boolean;
+}
+
+/** Matikan catatan pesanan tanpa deploy: secret WA_CATATAN_PESANAN = "off". */
+export const catatanAktif = () => (Deno.env.get('WA_CATATAN_PESANAN') || '') !== 'off';
+
+/** Simpan `pesanan_customer` dari kirim_wa. Dipanggil sesudah pesan terkirim; gagal = balasan tetap sah. */
+async function simpanCatatan(ctx: ToolContext, sender: string, masuk: any): Promise<void> {
+  if (!masuk || typeof masuk !== 'object' || !ctx.service || !sender || ctx.catatanDitutup || !catatanAktif()) return;
+  try {
+    const [produk, varian] = await Promise.all([opsFetch('/api/ops/products'), opsFetch('/api/ops/product-variants')]);
+    const data = gabungCatatan(masihBerlaku(ctx.catatan) ? ctx.catatan.data : null, masuk, produk?.items || [], varian?.items || []);
+    if (!masihBerlaku(ctx.catatan) && !data.barang.length) return;
+    if (pesananBaruDitutup(ctx.catatan ?? null, data)) return;
+    const row = { data, updated_at: new Date().toISOString(), closed_at: null };
+    if (!ctx.dry) {
+      const { error } = await ctx.service.from('wa_order_notes').upsert({ sender, ...row }, { onConflict: 'sender' });
+      if (error) throw new Error(error.message);
+    }
+    ctx.catatan = row;
+  } catch (error) {
+    console.error('[CATATAN] gagal disimpan:', error instanceof Error ? error.message : error);
+  }
+}
+
+async function tutupCatatan(ctx: ToolContext, sender: string): Promise<void> {
+  ctx.catatanDitutup = true;
+  if (ctx.dry || !ctx.service || !sender) return;
+  const { error } = await ctx.service.from('wa_order_notes').update({ closed_at: new Date().toISOString() }).eq('sender', sender).is('closed_at', null);
+  if (error) console.error('[CATATAN] gagal ditutup:', error.message);
+}
+
+/** Mode mengamati: bandingkan invoice dengan catatan dan simpan hasilnya. Tidak pernah menolak invoice. */
+async function amatiInvoice(ctx: ToolContext, sender: string, inboxId: string, items: any[], potong: unknown, variants: any[]): Promise<void> {
+  if (!ctx.service || !sender || !catatanAktif()) return;
+  try {
+    const catatan = masihBerlaku(ctx.catatan) ? ctx.catatan.data : null;
+    const masalah = catatan ? bandingInvoice(catatan, items, potong, variants) : [];
+    ctx.banding = catatan ? masalah : ['tanpa catatan'];
+    if (ctx.dry) return;
+    const { error } = await ctx.service.from('wa_order_note_checks').insert({
+      sender,
+      inbox_id: inboxId || null,
+      hasil: !catatan ? 'tanpa_catatan' : masalah.length ? 'beda' : 'cocok',
+      masalah,
+      catatan,
+      items,
+    });
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.error('[CATATAN] banding invoice gagal:', error instanceof Error ? error.message : error);
+  }
 }
 
 /** Buang baris laporan internal kalau model tidak sengaja menyertakannya. */
@@ -1046,6 +1105,7 @@ export async function executeTool(
           alamat: String(args.alamat || ''),
           rekening: rekeningBaris(),
         });
+        if (rekap.final) await amatiInvoice(ctx, normPhone(nomor), String(args.inbox_id || ''), items, args.potong_panjang, variantsJson?.items || []);
 
         return {
           text: [
@@ -1286,7 +1346,7 @@ export async function executeTool(
         return { text: `Hasil follow-up tersimpan: ${lead.kontak} -> ${hasil}.` };
       }
 
-      case 'catat_closing':
+      case 'catat_closing': {
         // Pembayaran pesanan website tidak dicatat sebagai closing chat (jadi dobel); admin yang memverifikasi.
         if (ctx.websiteOrder && Number(args.nominal) === Number(ctx.websiteOrder.total)) {
           return { isError: true, text: `Ini pembayaran pesanan website ${ctx.websiteOrder.order_number}: jangan catat closing dan jangan tanya data. Panggil teruskan_admin.` };
@@ -1299,12 +1359,15 @@ export async function executeTool(
         }
         // Rekap yang baru dikirim di run ini (alur "bukti duluan") belum ada di chatLines: ikutkan dari outbox
         // supaya pagar nominal membandingkan dengan rekap TERBARU.
-        return await runClosing(resolveProofInboxId(args, ctx.proofs), { ...ctx, chatLines: [...(ctx.chatLines || []), ...ctx.outbox.map((o) => o.pesan)] }, {
+        const closing = await runClosing(resolveProofInboxId(args, ctx.proofs), { ...ctx, chatLines: [...(ctx.chatLines || []), ...ctx.outbox.map((o) => o.pesan)] }, {
           opsFetch,
           adminWa: ADMIN_WA,
           decideBonus,
           rupiah,
         });
+        if (!closing.isError) await tutupCatatan(ctx, normPhone(args.nomor));
+        return closing;
+      }
 
       case 'produk_terlaris': {
         const [data, varianJson] = await Promise.all([
@@ -1648,6 +1711,7 @@ export async function executeTool(
             ...(mediaUrl ? { url: mediaUrl } : {}),
             ...(kutip ? { kutip: true } : {}),
           });
+          await simpanCatatan(ctx, nomor, args.pesanan_customer);
           return { text: `DRY: balasan untuk ${nomor} tidak dikirim (${pesan.length} karakter).` };
         }
 
@@ -1683,6 +1747,7 @@ export async function executeTool(
           ...(inboxId ? { inbox_id: inboxId } : {}),
           ...(mediaUrl ? { url: mediaUrl } : {}),
         });
+        await simpanCatatan(ctx, nomor, args.pesanan_customer);
         return { text: `Terkirim ke ${json?.target || nomor}.` };
       }
 
@@ -1768,6 +1833,8 @@ export async function executeTool(
           method: 'POST',
           body: JSON.stringify({ target: ADMIN_WA, message: isi }),
         });
+        // Pre-Order yang sudah dibayar diinput admin (tanpa catat_closing), jadi catatannya ditutup di sini.
+        if (invoicePO && ctx.proofs?.mediaIds.size) await tutupCatatan(ctx, normPhone(sender));
         return { text: `Diteruskan ke admin ${json?.target || ADMIN_WA}.` };
       }
 
