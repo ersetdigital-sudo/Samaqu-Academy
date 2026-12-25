@@ -437,7 +437,7 @@ function buildServer(): McpServer {
         'Stok yang ditampilkan adalah stok efektif (sama dengan yang dipakai checkout). HARGA yang dikembalikan ' +
         "adalah harga final: jangan diubah, dibulatkan, atau ditulis 'mulai dari' kalau semua ukuran sama.",
       inputSchema: {
-        cari: z.string().optional().describe("Kata kunci nama produk / series / kain, mis. 'navy' atau 'jiharkah'"),
+        cari: z.string().optional().describe("Kata kunci nama produk / warna / series / kain, boleh tambah ukuran, mis. 'navy', 'navy jiharkah', 'broken white XL'"),
         kategori: z.string().optional().describe('Filter kategori: Thobe, Kandora, Koko, Vest, Kabak'),
         limit: z.number().int().min(1).max(20).optional().describe('Jumlah produk maksimal (default 5)'),
       },

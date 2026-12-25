@@ -252,4 +252,40 @@ await cek('riwayat menandai balasan foto dan video', async () => {
   assert.match(t, /Kami: \[mengirim FOTO\] Bisa Ka/); assert.match(t, /Kami: \[mengirim VIDEO\] Ini videonya/); assert.match(t, /Kami: Siap Ka/);
 });
 
+// ── pencarian memuat ukuran / warna sehari-hari, dan hasil yang terpotong limit (MCP Claude, 25 Des 2026) ──
+await cek('"broken white S" dan "broken white ukuran S" -> ketemu, Karim ada, Imalah tidak disebut ada', () => {
+  for (const q of ['broken white S', 'Broken White ukuran s']) {
+    const t = cari({ cari: q });
+    assert.match(t, /^6 dari 6 produk/); assert.match(t, /UKURAN S: ADA di Thobe Broken White Karim\. Selain itu kosong\./);
+    assert.match(t.split('•')[1], /\(Karim\)/); // yang punya ukuran diminta tampil duluan
+  }
+});
+await cek('"broken white XL" -> bilang kosong, bukan "tidak ada produk"', () => {
+  assert.match(cari({ cari: 'broken white xl' }), /UKURAN XL: kosong di semua produk yang cocok/);
+});
+await cek('"thobe hitam", "thobe putih", "superblack b01" -> ketemu', () => {
+  assert.match(cari({ cari: 'thobe hitam' }), /^12 dari 12 produk/);
+  assert.match(cari({ cari: 'thobe putih' }), /^6 dari 6 produk/);
+  const b = cari({ cari: 'superblack b01' });
+  assert.match(b, /^6 dari 6 produk/); assert.doesNotMatch(b, /C-01/);
+});
+await cek('total = jumlah ukuran yang tampil, termasuk stok khusus series', () => {
+  const t = buildProductText({ produkJson: { items: [{ id: 'k', name: 'Thobe Broken White', series: 'Karim', category: 'Thobe', price: 1, is_published: true, stock_efektif: 12 }] }, varianJson: { items: [{ product_id: 'k', color: 'default', stock_efektif: { S: 1, L: 12 } }] }, cari: 'karim' }) as string;
+  assert.match(t, /total 13/);
+});
+await cek('warna yang memang tidak ada tetap "Tidak ada produk yang cocok"', () => assert.equal(cari({ cari: 'thobe ungu L' }), 'Tidak ada produk yang cocok.'));
+await cek('hasil terpotong: stok semua produk tetap tertulis dan ikut ke penjaga klaim; tidak terpotong = tanpa ringkasan', () => {
+  const items = ['Jiharkah', 'Imron', 'Nahawand'].map((s) => ({ id: s, name: 'Thobe Latte', series: s, category: 'Thobe', price: 1, is_published: true, jenis_kain: { name: 'B-01' }, base_product_id: s === 'Imron' ? 'Jiharkah' : null }));
+  items.push({ id: 'k', name: 'Kandora Latte', series: '', category: 'Kandora', price: 1, is_published: true, jenis_kain: { name: 'B-01' }, base_product_id: null });
+  const v = [['Jiharkah', { M: 5, XXL: 0 }], ['Imron', { M: 5, XXL: 0 }], ['Nahawand', { M: 0, XXL: 0 }], ['k', { M: 9, XXL: 1 }]].map(([id, stok]) => ({ product_id: id, color: id === 'k' ? 'Latte' : 'default', stock_efektif: stok }));
+  const rows: any[] = [];
+  const bangun = (limit: number, q = 'latte') => buildProductText({ produkJson: { items }, varianJson: { items: v }, cari: q, limit, onRows: (r: any[]) => rows.push(...r) }) as string;
+  const t = bangun(2);
+  assert.match(t, /STOK SEMUA 4 produk/); assert.match(t, /- Thobe Latte \(Jiharkah, Imron\): M 5\n- Thobe Latte \(Nahawand\): HABIS SEMUA\n- Kandora Latte: Latte M 9 · XXL 1/);
+  assert.match(t, /STOK BARENG .*: Jiharkah\/Imron\./);
+  assert.deepEqual(rows.map((r) => r.id), ['Jiharkah', 'Imron', 'Nahawand', 'k']);
+  assert.match(bangun(1, 'latte XXL').split('•')[1], /^ Kandora Latte/);
+  assert.doesNotMatch(bangun(5), /STOK SEMUA/);
+});
+
 console.log(`${lulus} tes lulus${process.exitCode ? ', ADA YANG GAGAL' : ''}`);

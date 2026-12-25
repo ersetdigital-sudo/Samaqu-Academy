@@ -50,6 +50,12 @@ const sizeRank = (size) => {
   return i < 0 ? 99 : i;
 };
 
+/** Kata ukuran di pencarian ("navy ukuran XL") -> bentuk katalog. Bukan nama produk, jadi tidak ikut dicocokkan. */
+const UKURAN_CARI = { xs: "XS", s: "S", m: "M", l: "L", xl: "XL", xxl: "XXL", "2xl": "XXL", xxxl: "3XL", "3xl": "3XL", "4xl": "4XL" };
+const KATA_ABAI = ["ukuran", "size", "uk", "stok"];
+/** Warna sehari-hari -> potongan nama katalog ("hitam" = Superblack, Jetblack, Black). */
+const WARNA_CARI = { hitam: "black", putih: "white" };
+
 function firstSentence(text) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
@@ -173,7 +179,10 @@ export function lookupMedia(map, series, color, kain) {
   return map.get(`${seriesKey}|*`) || "";
 }
 export function buildProductText({ produkJson, varianJson, cari, kategori, kain, limit, academyPhotos, academyVideos, academyProducts, onRows }) {
-  const q = String(cari || "").trim().toLowerCase();
+  const kataCari = String(cari || "").trim().toLowerCase().split(/[\s,]+/).filter((word) => word && !KATA_ABAI.includes(word));
+  const ukuranDiminta = [...new Set(kataCari.map((word) => UKURAN_CARI[word]).filter(Boolean))];
+  const kataProduk = kataCari.filter((word) => !UKURAN_CARI[word]).map((word) => WARNA_CARI[word] || word);
+  const q = kataProduk.join(" ");
   const kat = String(kategori || "").trim().toLowerCase();
   const max = Number(limit) || 5;
   const kainFilter = kainNorm(kain) === "semua" ? "" : kainNorm(kain);
@@ -200,7 +209,8 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
       .join(" ")
       .toLowerCase();
     // Semua kata pencarian harus ada (urutan bebas): "superblack jiharkah" juga menemukan "Thobe Superblack C-01" series Jiharkah.
-    return q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
+    const kainProduk = kainNorm(p.jenis_kain?.name);
+    return kataProduk.every((word) => hay.includes(word) || (kainProduk && kainNorm(word) === kainProduk));
   });
 
   if (!products.length) return kainFilter ? `Tidak ada produk kain ${kain} yang cocok. Coba tanpa filter kain (kain: "semua").` : "Tidak ada produk yang cocok.";
@@ -212,6 +222,24 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     byProduct.get(key).push(v);
   }
 
+  // Stok SEMUA produk yang cocok, bukan hanya yang tampil: dipakai ringkasan dan penjaga klaim stok bot WA.
+  const stokProduk = new Map(products.map((p) => {
+    const warna = (byProduct.get(String(p.id)) || []).map((v) => ({
+      color: v.color || "default",
+      entries: Object.entries(v.stock_efektif || {}).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]) || String(a[0]).localeCompare(String(b[0]))),
+    }));
+    const semua = new Set();
+    const ada = new Set();
+    for (const { entries } of warna) for (const [size, n] of entries) {
+      semua.add(String(size).toUpperCase());
+      if (Number(n) > 0) ada.add(String(size).toUpperCase());
+    }
+    return [String(p.id), { warna, semua, ada }];
+  }));
+  // Produk yang punya ukuran diminta didahulukan supaya tidak terpotong limit.
+  const punyaUkuran = (p) => ukuranDiminta.some((size) => stokProduk.get(String(p.id)).ada.has(size));
+  if (ukuranDiminta.length) products.sort((a, b) => Number(punyaUkuran(b)) - Number(punyaUkuran(a)));
+
   const allColors = [
     ...new Set(
       [...byProduct.values()]
@@ -222,7 +250,19 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
   ];
   const requestedColor = allColors.find((color) => q.includes(color));
 
-  const rowsData = [];
+  const rowsData = products.map((p) => {
+    const { ada, semua } = stokProduk.get(String(p.id));
+    return {
+      po: isPreorderEligible(p),
+      id: String(p.id),
+      name: String(p.name || ""),
+      series: String(p.series || ""),
+      kain: String(p.jenis_kain?.name || p.kain || ""),
+      category: String(p.category || ""),
+      ada: [...ada],
+      semua: [...semua],
+    };
+  });
   const rows = products.slice(0, max).map((p) => {
     const variants = byProduct.get(String(p.id)) || [];
     const rawColors = Array.isArray(p.colors) ? p.colors : String(p.colors || "").split(/[,/]/);
@@ -257,35 +297,22 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     const academy = academyProducts?.get(`${String(p.name || "").trim().toLowerCase()}|${String(p.series || "").trim().toLowerCase()}`);
     const kainCocok = !academy?.fabric || !kainProduk || kainNorm(academy.fabric) === kainNorm(kainProduk);
     const academyInfo = academy && kainCocok ? academy.customerPitch || firstSentence(academy.description) || "" : "";
-    const adaSemua = new Set();
-    const semuaUkuran = new Set();
-    const colors = variants.map((v) => {
-      const stock = v.stock_efektif || {};
-      const entries = Object.entries(stock).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]) || String(a[0]).localeCompare(String(b[0])));
+    const { warna, semua: semuaUkuran, ada: adaSemua } = stokProduk.get(String(p.id));
+    const colors = warna.map(({ color, entries }) => {
       const ada = entries.filter(([, n]) => Number(n) > 0).map(([size]) => size);
-      for (const [size] of entries) semuaUkuran.add(String(size).toUpperCase());
-      for (const size of ada) adaSemua.add(String(size).toUpperCase());
       const sizes = entries.map(([size, n]) => `${size} ${Number(n) || 0}`).join(" · ");
-      return `  ${v.color || "default"}: ${sizes || "-"} => ${ada.length ? `ADA: ${ada.join(", ")}` : "HABIS SEMUA"}`;
+      return `  ${color}: ${sizes || "-"} => ${ada.length ? `ADA: ${ada.join(", ")}` : "HABIS SEMUA"}`;
     });
+    // `stock_efektif` produk tidak menghitung stok khusus series, jadi satu warna dijumlahkan dari ukurannya sendiri.
+    const total = warna.length === 1 ? warna[0].entries.reduce((n, [, x]) => n + (Number(x) || 0), 0) : p.stock_efektif;
     const po = isPreorderEligible(p);
     const habisUkuran = [...semuaUkuran].filter((size) => !adaSemua.has(size)).sort((a, b) => sizeRank(a) - sizeRank(b));
-    rowsData.push({
-      po,
-      id: String(p.id),
-      name: String(p.name || ""),
-      series: String(p.series || ""),
-      kain: String(kainProduk || ""),
-      category: String(p.category || ""),
-      ada: [...adaSemua],
-      semua: [...semuaUkuran],
-    });
     return (
       `• ${p.name}${p.series ? ` (${p.series})` : ""} — ${p.category || "-"} — kain ${kainProduk || "-"}${KAIN_HINT[kainNorm(kainProduk)] ? ` (${KAIN_HINT[kainNorm(kainProduk)]})` : ""} — ${rupiah(p.price)} — id:${p.id}` +
       `${Number(p.weight) > 0 ? ` — berat produk ${Number(p.weight)}g` : ""}` +
       `${academyPhoto ? ` — foto: ${academyPhoto}` : ""}` +
       `${academyVideo ? ` — video: ${academyVideo}` : ""}` +
-      `${p.stock_efektif != null ? ` — total ${p.stock_efektif}` : ""}\n` +
+      `${total != null ? ` — total ${total}` : ""}\n` +
       (colors.length ? colors.join("\n") : "  (tidak ada ukuran yang dijual)") +
       (po && habisUkuran.length
         ? `\n  PRE-ORDER: BISA untuk ukuran yang habis (${habisUkuran.join(", ")}), proses 21 hari. Tawarkan Pre-Order kalau customer meminta ukuran ini.`
@@ -310,6 +337,42 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
       `${[...rentang].map(([k, [a, b]]) => `${k} ${a === b ? rupiah(a) : `${rupiah(a)} - ${rupiah(b)}`}`).join("; ")}. ` +
       "Kalau menyebut rentang harga, pakai ini, jangan menyimpulkan dari produk yang tampil."
     : "";
+  const labelProduk = (p) => `${String(p.name || "").trim()}${p.series ? ` ${p.series}` : ""}`;
+  // Ringkasan: produk senama dengan stok sama persis digabung satu baris supaya pendek.
+  const ringkas = new Map();
+  for (const p of products) {
+    const isi = stokProduk.get(String(p.id)).warna
+      .map(({ color, entries }) => {
+        const ada = entries.filter(([, n]) => Number(n) > 0).map(([size, n]) => `${size} ${Number(n)}`).join(" · ");
+        return ada ? `${color === "default" ? "" : `${color} `}${ada}` : "";
+      })
+      .filter(Boolean)
+      .join("; ") || "HABIS SEMUA";
+    const kunci = `${String(p.name || "").trim()}|${isi}`;
+    if (!ringkas.has(kunci)) ringkas.set(kunci, { nama: String(p.name || "").trim(), isi, series: [] });
+    if (p.series) ringkas.get(kunci).series.push(p.series);
+  }
+  const barisRingkas = products.length > max
+    ? `\nSTOK SEMUA ${products.length} produk yang cocok (rincian di atas hanya ${max}; ukuran yang tidak disebut = kosong). Sebelum bilang habis, cek daftar ini:\n` +
+      [...ringkas.values()].map((x) => `- ${x.nama}${x.series.length ? ` (${x.series.join(", ")})` : ""}: ${x.isi}`).join("\n")
+    : "";
+  const barisUkuran = ukuranDiminta
+    .map((size) => {
+      const ada = products.filter((p) => stokProduk.get(String(p.id)).ada.has(size)).map(labelProduk);
+      return `\nUKURAN ${size}: ${ada.length ? `ADA di ${ada.join(", ")}. Selain itu kosong.` : "kosong di semua produk yang cocok."}`;
+    })
+    .join("");
+  // Series yang menumpang stok produk lain (`base_product_id`) = barang fisik yang sama.
+  const bareng = new Map();
+  for (const p of products) {
+    const induk = String(p.base_product_id || p.id);
+    bareng.set(induk, [...(bareng.get(induk) || []), p]);
+  }
+  const kelompok = [...bareng.values()].filter((isi) => isi.length > 1);
+  const barisBareng = kelompok.length
+    ? `\nSTOK BARENG (untuk warna dan kain yang sama, series ini memakai barang fisik yang sama, JANGAN dijumlahkan): ` +
+      `${[...new Set(kelompok.map((isi) => (isi.every((p) => p.series) ? isi.map((p) => p.series).join("/") : isi.map(labelProduk).join(" / "))))].join("; ")}.`
+    : "";
   const kainTampil = [...new Set(rowsData.map((r) => r.kain).filter(Boolean))];
   const peringatan = kainTampil.length > 1
     ? `\nPERHATIAN: hasil ini memuat kain ${kainTampil.join(" dan ")}. Produk kain berbeda punya stok BERBEDA walau namanya mirip. ` +
@@ -317,7 +380,7 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     : "";
   return (
     `${Math.min(products.length, max)} dari ${products.length} produk cocok` +
-    `${q ? ` untuk "${cari}"` : ""}${kainFilter ? ` (kain ${kain})` : ""} (stok = stok efektif; baca bagian "ADA:" untuk ukuran yang tersedia):\n${rows.join("\n")}${barisRentang}${peringatan}`
+    `${q ? ` untuk "${cari}"` : ""}${kainFilter ? ` (kain ${kain})` : ""} (stok = stok efektif; baca bagian "ADA:" untuk ukuran yang tersedia):\n${rows.join("\n")}${barisUkuran}${barisRingkas}${barisBareng}${barisRentang}${peringatan}`
   );
 }
 
