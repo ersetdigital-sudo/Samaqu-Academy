@@ -283,18 +283,25 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     let colorFromName = "";
     if (academyPhotos) {
       const name = String(p.name || "").toLowerCase();
+      // Warna terpanjang menang: "Sand Beige" tidak boleh terbaca "Beige" (warna thobe C-01).
       for (const key of academyPhotos.keys()) {
         const color = String(key).split("|")[1] || "";
-        if (color && color !== "*" && name.includes(color)) { colorFromName = color; break; }
+        if (color !== "*" && color.length > colorFromName.length && name.includes(color)) colorFromName = color;
       }
     }
     const photoColor = colorForProduct || colorFromName;
     const kainProduk = p.jenis_kain?.name || p.kain || "";
-    const academyPhoto = lookupMedia(academyPhotos, seriesKey, photoColor, kainProduk);
-    const academyVideo = lookupMedia(academyVideos, seriesKey, photoColor, kainProduk);
+    const kunciAcademy = (akhiran) => `${String(p.name || "").trim().toLowerCase()}${akhiran}|${String(p.series || "").trim().toLowerCase()}`;
+    // Koko: warna sama ada dua model (lengan panjang/pendek), jadi media diambil dari entri Academy produk itu sendiri.
+    // Nama di website tanpa akhiran = lengan panjang. Entri tidak ada = tanpa media, bukan foto warna/lengan lain.
+    const koko = String(p.category || "").trim().toLowerCase() === "koko" && academyProducts
+      ? academyProducts.get(kunciAcademy("")) || academyProducts.get(kunciAcademy(" lengan panjang")) || {}
+      : null;
+    const academyPhoto = koko ? String(koko.image || "").trim() : lookupMedia(academyPhotos, seriesKey, photoColor, kainProduk);
+    const academyVideo = koko ? String(koko.videoUrl || "").trim() : lookupMedia(academyVideos, seriesKey, photoColor, kainProduk);
     // Info Academy hanya dari entri yang cocok persis (nama + series) dan kainnya sama; dulu dicocokkan lewat series saja
     // sehingga semua produk satu series memakai kalimat entri terakhir ("warna Cinnamon ... kain C-01").
-    const academy = academyProducts?.get(`${String(p.name || "").trim().toLowerCase()}|${String(p.series || "").trim().toLowerCase()}`);
+    const academy = academyProducts?.get(kunciAcademy(""));
     const kainCocok = !academy?.fabric || !kainProduk || kainNorm(academy.fabric) === kainNorm(kainProduk);
     const academyInfo = academy && kainCocok ? academy.customerPitch || firstSentence(academy.description) || "" : "";
     const { warna, semua: semuaUkuran, ada: adaSemua } = stokProduk.get(String(p.id));
