@@ -42,6 +42,8 @@ import {
   denganCatatanC01,
   dropRepeatGreeting,
   isRepeatPhoto,
+  laporanInternal,
+  PESAN_LAPORAN_INTERNAL,
   LINK_MEDIA_DI_TEKS,
   MAKS_PESAN_PER_RUN,
   PESAN_LINK_MEDIA_DI_TEKS,
@@ -1626,6 +1628,7 @@ export async function executeTool(
         // Kutipan hanya bermakna kalau ada pesan yang dikutip (inbox_id); tanpa itu diabaikan.
         const kutip = args.kutip === true && Boolean(inboxId);
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
+        if (laporanInternal(pesan)) return { isError: true, text: PESAN_LAPORAN_INTERNAL };
         // Link foto/video di dalam teks = salah pakai alat: customer hanya menerima link, bukan fotonya.
         if (!mediaUrl && LINK_MEDIA_DI_TEKS.test(pesan)) {
           return { isError: true, text: PESAN_LINK_MEDIA_DI_TEKS };

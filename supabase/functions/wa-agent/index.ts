@@ -39,6 +39,7 @@ import { pilihanSebagaiTeks, ringkasPilihan } from './pilihan-customer.ts';
 import { planRound } from './run-budget.ts';
 import type { ToolCallRecord } from './redact.ts';
 import { recordRunExtras, type ExtrasClient } from './run-extras.ts';
+import { laporanInternal } from './reply-guards.ts';
 
 /**
  * Bot CS WhatsApp versi server.
@@ -156,6 +157,7 @@ function cleanForCustomer(text: string): string {
   if (/<tool_call|<function=|<\/?parameter|<parameter=/i.test(text)) return '';
   // Catatan model untuk dirinya sendiri ("Sudah saya balas: ...", "Sudah dibalas ke ...") bukan balasan customer.
   if (/^\s*sudah\s+(?:saya\s+)?(?:balas|dibalas)\b/i.test(text)) return '';
+  if (laporanInternal(text)) return '';
   const lines = String(text || '').split(/\r?\n/);
   const cut = lines.findIndex((line) =>
     /^\s*(\d+\s+nomor ditangani|laporan\s*:)/i.test(line),

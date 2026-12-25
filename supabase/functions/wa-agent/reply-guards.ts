@@ -82,3 +82,20 @@ export function denganCatatanC01(pesan: string, chatLines: string[] | undefined,
   }
   return `${pesan}\n\n${CATATAN_C01}`;
 }
+
+const LAPORAN_INTERNAL = [
+  // Nama alat / istilah sistem.
+  /inbox[_ ]?id|kirim_wa|rekap_pesanan|cari_produk|lewati_wa|teruskan_admin|catat_(?:lead|closing)|run aktif/i,
+  // Membicarakan customer sebagai orang ketiga.
+  /pertanyaan penutup|persetujuan customer|ke customer\b|\bcustomer (?:sudah|belum|minta|bertanya|tanya|ingin|mau)\b/i,
+  // "Sudah terkirim ke Donny: ..." (bukan "Sudah dikirim ke alamat ...").
+  /^\s*(?:(?:pesan|balasan|jawaban|rekap|foto)\w*\s+)?(?:sudah|telah|berhasil)\s+(?:saya\s+)?(?:ter|di)?(?:kirim|balas|jawab)\w*\s+ke\s+(?!alamat|kota|kab|kec)[^:\n]{1,40}:/i,
+  /^\s*(?:balasan|jawaban)\b[^\n]{0,30}\b(?:sudah|telah|belum|gagal)\b/i,
+];
+
+/** Laporan model untuk dirinya sendiri, bukan balasan (25 Des 2026: "Sudah terkirim ke Donny: konfirmasi produk ..." sampai ke customer). */
+export const laporanInternal = (teks: string): boolean => LAPORAN_INTERNAL.some((pola) => pola.test(String(teks || '')));
+
+export const PESAN_LAPORAN_INTERNAL =
+  'Teks ini laporan kerja atau memuat istilah sistem, bukan balasan untuk customer, jadi TIDAK dikirim. ' +
+  'Tulis ulang sebagai kalimat langsung ke customer (sapaan "Ka"), tanpa nama alat, inbox_id, atau kata "customer".';
