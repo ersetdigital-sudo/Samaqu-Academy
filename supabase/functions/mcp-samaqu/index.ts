@@ -14,6 +14,7 @@ import {
   fetchJntStatus,
   formatAcademyProductDetail,
 } from '../_shared/wa/tools-core.mjs';
+import { hitungBeratPaket } from '../_shared/wa/berat-paket.mjs';
 import { readPromoStatus } from '../wa-agent/promo-status.ts';
 
 /**
@@ -395,19 +396,47 @@ function buildServer(): McpServer {
       title: 'Cek ongkir J&T',
       description:
         'Hitung tarif pengiriman J&T dari Depok ke kota + kecamatan tujuan. Pakai nama kota dan kecamatan ' +
-        'Indonesia. Berat dalam gram, mis. 1000 untuk 1 kg.',
+        'Indonesia. WAJIB kirim `items` berisi SEMUA barang (product_id dari tulisan "id:" di hasil cari_produk, ' +
+        'ukuran, jumlah): berat paket dihitung server dari berat asli di database. JANGAN menebak atau menghitung ' +
+        'berat sendiri. Panggil SATU kali untuk seluruh paket, jangan mengalikan ongkir satu barang.',
       inputSchema: {
         kota: z.string().min(1).describe('Kota/kabupaten tujuan, mis. Depok, Kab. Bogor, Kota Bandung'),
         kecamatan: z.string().min(1).describe('Kecamatan tujuan, mis. Sukmajaya, Cibinong'),
-        berat_gram: z.number().int().positive().describe('Berat paket dalam gram (contoh: 1200)'),
+        items: z
+          .array(
+            z.object({
+              product_id: z.string().min(1).describe('id dari hasil cari_produk, mis. thobe-navy-karim'),
+              size: z.string().optional().describe('Ukuran, mis. M / XL'),
+              color: z.string().optional().describe('Warna varian, hanya kalau produknya punya beberapa warna'),
+              quantity: z.number().int().positive().optional().describe('Jumlah, default 1'),
+            }),
+          )
+          .optional()
+          .describe('Semua barang di paket, termasuk cover + hanger dan kabak. Berat dihitung dari database.'),
+        berat_gram: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('HANYA kalau admin menyebut berat hasil timbang. Jangan diisi perkiraan. Diabaikan kalau items diisi.'),
       },
     },
-    async ({ kota, kecamatan, berat_gram }) => {
+    async ({ kota, kecamatan, items, berat_gram }) => {
       try {
+        let berat = berat_gram || 0;
+        let catatan = 'PERHATIAN: berat ini angka kiriman, bukan dari database. Untuk rincian atau invoice, panggil lagi dengan `items`.';
+        if (items?.length) {
+          const varianJson = await opsFetch('/api/ops/product-variants');
+          const paket = hitungBeratPaket(items, varianJson?.items || []);
+          if (paket.error) return failure(paket.error);
+          berat = paket.gram || 0;
+          catatan = `Berat dari database: ${(paket.rincian || []).join('; ')}`;
+        }
+        if (!berat) return failure('Kirim `items` (product_id, size, quantity) dari hasil cari_produk. Berat dihitung dari database, jangan ditebak.');
         const res = await fetch(`${BASE_URL}/api/shipping/jnt-cost`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ city: kota, district: kecamatan, weight: berat_gram }),
+          body: JSON.stringify({ city: kota, district: kecamatan, weight: berat }),
         });
         const body = await res.json().catch(() => null);
         if (!res.ok) {
@@ -418,9 +447,9 @@ function buildServer(): McpServer {
             rows: Array.isArray(body?.data) ? body.data : [],
             kota,
             kecamatan,
-            berat_gram,
+            berat_gram: berat,
             configured: body?.configured,
-          }),
+          }) + `\n${catatan}`,
         );
       } catch (error) {
         return failure(`Gagal cek ongkir: ${error instanceof Error ? error.message : String(error)}`);

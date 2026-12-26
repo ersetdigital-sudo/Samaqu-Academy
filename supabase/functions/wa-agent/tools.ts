@@ -13,11 +13,13 @@ import {
   bulanTerlaris,
   isPreorderEligible,
 } from '../_shared/wa/tools-core.mjs';
+import { beratSatuan } from '../_shared/wa/berat-paket.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
 import { buildWaitlistEntry, cekKatalog, saveWaitlist } from './restock.ts';
 import { resolveProofInboxId, type ProofIndex } from './history.ts';
 import { coverForCategory, readCoverStock } from './cover-stock.ts';
+import { berisiInvoice, pasangInvoice, PESAN_INVOICE_TANPA_REKAP } from './invoice-rapi.ts';
 import { buildRekap, ongkirBayar, pickService, type RekapLine, type RekapService } from './rekap-format.ts';
 import { catatanPartai, hitungDiskonPartai, type BarisPartai } from './partai.ts';
 
@@ -626,6 +628,8 @@ export interface ToolContext {
   websiteOrder?: any;
   /** Peringatan rekap kurang yang sudah diberikan di run ini (sekali per hal). */
   rekapWarned?: Set<string>;
+  /** nomor (normPhone) → teks invoice terakhir dari rekap_pesanan di run ini; dipakai kirim_wa supaya format dan angkanya persis. */
+  invoiceResmi?: Map<string, string>;
   /** nomor (normPhone) → pesan masuk run ini + balasan 24 jam terakhir; lihat reply-guards.ts. */
   recent?: Map<string, SenderRecent>;
   /** inbox_id → nomor pengirim, dari pesan yang diklaim run ini. */
@@ -886,22 +890,13 @@ export async function executeTool(
           const products = new Map<string, any>(
             (productsJson?.items || []).map((p: any) => [String(p.id), p]),
           );
-          const variants = new Map<string, any>(
-            (variantsJson?.items || []).map((v: any) => [String(v.product_id), v]),
-          );
 
           let total = 0;
           for (const item of items) {
             const productId = String(item?.product_id || '').trim();
             if (!productId) continue;
-            const size = String(item?.size || '').toUpperCase();
             const quantity = Math.max(1, Number(item?.quantity) || 1);
-            const variant = variants.get(productId);
-            const unit =
-              Number(variant?.weights?.[size]) ||
-              Number(variant?.product_weight) ||
-              Number(products.get(productId)?.weight) ||
-              1000;
+            const unit = beratSatuan(item, variantsJson?.items, products.get(productId)) ?? 1000;
             total += unit * quantity;
           }
           if (total > 0) weight = total;
@@ -933,7 +928,7 @@ export async function executeTool(
             rows: Array.isArray(json?.data) ? json.data : [],
             kota: String(args.kota || ''),
             kecamatan: String(args.kecamatan || ''),
-            berat_gram: Number(args.berat_gram) || 0,
+            berat_gram: weight,
             configured: json?.configured,
           }),
         };
@@ -1031,12 +1026,7 @@ export async function executeTool(
             Number(variant?.prices?.[size]) ||
             Number(product.price) ||
             0;
-          const unitWeight =
-            Number(variant?.weights?.[size]) ||
-            Number(variant?.product_weight) ||
-            Number(product.weight) ||
-            1000;
-          weight += unitWeight * quantity;
+          weight += (beratSatuan(item, variantsJson?.items, product) ?? 1000) * quantity;
           const kain = product.jenis_kain?.name || product.kain;
           const label = [product.name, product.series].filter(Boolean).join(' ') +
             (kain ? ` (kain ${kain})` : '') + (size ? ` ${size}` : '');
@@ -1107,6 +1097,7 @@ export async function executeTool(
           alamat: String(args.alamat || ''),
           rekening: rekeningBaris(),
         });
+        if (rekap.final) (ctx.invoiceResmi ??= new Map()).set(normPhone(nomor), rekap.customerText);
         if (rekap.final) await amatiInvoice(ctx, normPhone(nomor), String(args.inbox_id || ''), items, args.potong_panjang, variantsJson?.items || []);
 
         return {
@@ -1629,6 +1620,16 @@ export async function executeTool(
         const kutip = args.kutip === true && Boolean(inboxId);
         if (!nomor || !pesan) return { isError: true, text: 'nomor dan pesan wajib diisi.' };
         if (laporanInternal(pesan)) return { isError: true, text: PESAN_LAPORAN_INTERNAL };
+        if (berisiInvoice(pesan)) {
+          const resmi = ctx.invoiceResmi?.get(nomor);
+          ctx.rekapWarned ??= new Set<string>();
+          // Ditolak sekali saja; kalau tetap dikirim, minimal formatnya dirapikan supaya customer tidak ditinggal tanpa balasan.
+          if (!resmi && !ctx.rekapWarned.has('invoice-tanpa-rekap')) {
+            ctx.rekapWarned.add('invoice-tanpa-rekap');
+            return { isError: true, text: PESAN_INVOICE_TANPA_REKAP };
+          }
+          pesan = pasangInvoice(pesan, resmi);
+        }
         // Link foto/video di dalam teks = salah pakai alat: customer hanya menerima link, bukan fotonya.
         if (!mediaUrl && LINK_MEDIA_DI_TEKS.test(pesan)) {
           return { isError: true, text: PESAN_LINK_MEDIA_DI_TEKS };

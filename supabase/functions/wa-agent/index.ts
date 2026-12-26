@@ -16,6 +16,7 @@ import {
   type ToolChatMessage,
 } from '../_shared/mimo-tools.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
+import { rapikanInvoice } from './invoice-rapi.ts';
 import { ADMIN_WA, catatanAktif, decideBonus, executeTool, opsFetch, WA_TOOLS, type ToolContext } from './tools.ts';
 import { runClosing } from './closing.ts';
 import { adminDariProxy } from './admin-auth.ts';
@@ -1140,7 +1141,7 @@ Deno.serve(async (req) => {
 
     // Pengaman: model sudah menyusun balasan tapi TIDAK memanggil kirim_wa sama sekali.
     // Hanya jalan kalau belum ada satu pun balasan terkirim di run ini.
-    const outgoing = cleanForCustomer(answer);
+    const outgoing = rapikanInvoice(cleanForCustomer(answer));
     if (outgoing && ctx.outbox.length === 0 && !(!ctx.proofs?.mediaIds.size && mengakuTerimaBukti(outgoing)) && !wrongPrice(outgoing, ctx.chatLines || [], ctx.priceRows || [])) {
       trace.event('model menyusun balasan tapi tidak memanggil kirim_wa: balasan teksnya dikirim otomatis oleh pengaman');
       const unanswered = items.filter((item) => !ctx.handled.has(String(item.id)));

@@ -129,8 +129,8 @@ await cek('output: foto entri Academy kain C-01 tidak dipasang ke produk B-01', 
 });
 
 // ── catatan kain C-01 (lebih tipis dari B-01) ──
-const kirimC01 = (pesan: string, chatLines: string[] = [], url?: string) => {
-  const c: any = { dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], chatLines };
+const kirimC01 = (pesan: string, chatLines: string[] = [], url?: string, tambah = {}) => {
+  const c: any = { dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], chatLines, ...tambah };
   return executeTool('kirim_wa', JSON.stringify({ nomor: NOMOR, pesan, ...(url ? { url } : {}) }), c).then((r) => ({ r, c }));
 };
 await cek('C-01 ditawarkan: kalimat "lebih tipis dari B-01" disisipkan sebelum pertanyaan penutup, singkat', async () => {
@@ -144,7 +144,7 @@ await cek('catatan C-01 hanya sekali per chat (riwayat sudah memuatnya)', async 
 });
 await cek('tidak ditambah kalau pesan sudah menyebut tipis, invoice, atau caption foto', async () => {
   const a = await kirimC01('C-01 sedikit lebih tipis dari B-01 Ka.'); assert.equal(a.c.outbox[0].pesan, 'C-01 sedikit lebih tipis dari B-01 Ka.');
-  const b = await kirimC01('INVOICE PESANAN SAMAQU\n\n1 x Thobe Maroon C-01 Imron\nRp299.000'); assert.doesNotMatch(b.c.outbox[0].pesan, /lebih tipis/);
+  const teksInvoice = 'INVOICE PESANAN SAMAQU\n\n1 x Thobe Maroon C-01 Imron\nRp299.000'; const b = await kirimC01(teksInvoice, [], undefined, { rekapWarned: new Set(['invoice-tanpa-rekap']) }); assert.doesNotMatch(b.c.outbox[0].pesan, /lebih tipis/);
   const f = await kirimC01('Maroon Imron kain C-01', [], 'https://samaqu-media.samaqu.workers.dev/katalog/thobe/thobe-maroon-c-01-imron/02_semua_foto.png'); assert.doesNotMatch(f.c.outbox[0]?.pesan ?? '', /lebih tipis/);
 });
 await cek('pesan tanpa kain C-01 tidak berubah', async () => {
