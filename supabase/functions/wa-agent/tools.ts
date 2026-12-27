@@ -57,7 +57,7 @@ import {
 } from './reply-guards.ts';
 import { daftarHargaKepanjangan, wrongPrice, type PriceRow } from './price-guard.ts';
 import { cekKlaimStok, cekPreorder, poPadahalReady, type StokRow } from './stok-guard.ts';
-import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
+import { kainDariTeks, PESAN_PERNAH_BELI, pesanPilihanKabur, sudahMemastikan, type Pilihan } from './pilihan-customer.ts';
 import { adaFotoBukti, denganDataLama, findUngroundedClosingData, mengakuTerimaBukti, PESAN_TANPA_FOTO } from './closing-guard.ts';
 import { formatAdminHandoff } from './admin-handoff-format.ts';
 
@@ -655,6 +655,9 @@ export interface ToolContext {
   pilihan?: Pilihan;
   /** Caption foto/video terakhir yang kami kirim ke customer ini (dari riwayat), untuk guard series foto. */
   fotoTerakhir?: string;
+  /** Kandidat saat customer bilang "yg ini" dan pilihannya lebih dari satu. */
+  pilihanKabur?: string[];
+  pernahBeli?: boolean;
   /** URL foto kain (dari info_bahan) -> kode kainnya, supaya foto tidak diberi caption kain lain. */
   fotoKain?: Map<string, string>;
   /** Catatan pesanan customer run ini (wa_order_notes); lihat catatan-pesanan.ts. */
@@ -1650,6 +1653,12 @@ export async function executeTool(
           ctx.rekapWarned.add('po-ready');
           return { isError: true, text: poSalah };
         }
+        if (ctx.pernahBeli && /pembelian pertama/i.test(pesan)) return { isError: true, text: PESAN_PERNAH_BELI };
+        // Ditolak sekali saja supaya customer tidak ditinggal tanpa balasan.
+        if (ctx.pilihanKabur?.length && !mediaUrl && !ctx.rekapWarned.has('pilihan-kabur') && !sudahMemastikan(pesan, ctx.pilihanKabur)) {
+          ctx.rekapWarned.add('pilihan-kabur');
+          return { isError: true, text: pesanPilihanKabur(ctx.pilihanKabur) };
+        }
         const seriesFoto = cekSeriesFotoTerakhir(pesan, ctx.fotoTerakhir);
         if (seriesFoto) return { isError: true, text: seriesFoto };
         // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
@@ -1746,6 +1755,8 @@ export async function executeTool(
             target: nomor,
             message: pesan,
             inbox_id: inboxId || undefined,
+            // Bubble tambahan tetap tercatat di riwayat pesan customer yang sedang dibalas.
+            ...(inboxId ? {} : { bubble_of: [...ctx.senders].reverse().find(([, s]) => normPhone(s) === nomor)?.[0] }),
             ...(mediaUrl ? { url: mediaUrl } : {}),
             ...(kutip ? { quote: true } : {}),
           }),

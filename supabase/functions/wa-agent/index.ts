@@ -36,7 +36,7 @@ import { ATURAN_RESTOCK } from './restock.ts';
 import { ATURAN_CATATAN, bacaCatatan, catatanSebagaiTeks } from './catatan-pesanan.ts';
 import { caseText, findUnclosedProofs, SAFETY_LOOKBACK_MS } from './safety-net.ts';
 import { RunTrace } from './trace.ts';
-import { pilihanSebagaiTeks, ringkasPilihan } from './pilihan-customer.ts';
+import { mengakuPernahBeli, PESAN_PERNAH_BELI, pesanPilihanKabur, pilihanKabur, pilihanSebagaiTeks, ringkasPilihan } from './pilihan-customer.ts';
 import { planRound } from './run-budget.ts';
 import type { ToolCallRecord } from './redact.ts';
 import { recordRunExtras, type ExtrasClient } from './run-extras.ts';
@@ -857,6 +857,13 @@ Deno.serve(async (req) => {
     // Pilihan customer (warna/kain/series) dibaca kode dari tulisan customer, supaya tidak hilang saat ia menjawab singkat.
     const tulisanCustomer = items.flatMap((item: any) => [...(item.riwayat || []).map((h: any) => h.message), item.message]).filter(Boolean).map(String).slice(-25);
     ctx.pilihan = ringkasPilihan(tulisanCustomer);
+    ctx.pernahBeli = mengakuPernahBeli(tulisanCustomer);
+    const balasanKami = items
+      .flatMap((item: any) => item.riwayat || [])
+      .filter((h: any) => h.reply_text)
+      .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+      .map((h: any) => ({ teks: String(h.reply_text), foto: Boolean(h.reply_media_url) }));
+    ctx.pilihanKabur = pilihanKabur(items.map((item: any) => String(item.message || '')).join(' '), balasanKami);
     // Caption foto/video terakhir yang kami kirim (dari riwayat), untuk guard series foto.
     ctx.fotoTerakhir = items
       .flatMap((item: any) => item.riwayat || [])
@@ -881,6 +888,8 @@ Deno.serve(async (req) => {
       bonusStock,
       priceTable(ctx.priceRows || []),
       pilihanSebagaiTeks(ctx.pilihan),
+      ctx.pilihanKabur.length ? pesanPilihanKabur(ctx.pilihanKabur) : '',
+      ctx.pernahBeli ? PESAN_PERNAH_BELI : '',
       // proof_url tidak perlu dikirim model: server mengisinya dari pesan bukti, dan
       // URL bertanda tangan yang panjang membuat markup kepotong.
       'ATURAN TEKNIS: closing cukup SATU panggilan catat_closing (sekaligus membuat draft Perlu Review dan mengabari admin; tool buat_draft_transaksi sudah tidak ada). Isi nomor, nominal, inbox_id pesan bukti, items (product_id dari cari_produk, color, size, quantity), nama, alamat lengkap, kecamatan, kota, provinsi, kode_pos, pesanan, kurir, ongkir (dan ongkir_asli kalau rekap_pesanan menyebutnya). Jangan sertakan proof_url atau free_cover_hanger — server yang mengisi.',

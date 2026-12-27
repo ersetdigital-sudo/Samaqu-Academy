@@ -52,10 +52,12 @@ export function isRepeatPhoto(url: string, recent: SenderRecent | undefined, jus
  */
 export function cekSeriesFotoTerakhir(pesan: string, captionFoto: string | undefined): string | null {
   const caption = String(captionFoto || '');
-  const asli = caption.match(/series\s+([a-z]+)/i)?.[1];
+  // Satu balasan bisa memuat beberapa foto: klaim yang cocok dengan salah satunya benar.
+  const semua = [...caption.matchAll(/series\s+([a-z]+)/gi)].map((m) => m[1].toLowerCase());
+  const asli = semua[semua.length - 1];
   if (!asli) return null;
   const klaim = String(pesan || '').match(/(?:tadi|barusan)[^.!?\n]{0,40}(?:kirim|lihat)[^.!?\n]{0,60}series\s+([a-z]+)/i)?.[1];
-  if (!klaim || klaim.toLowerCase() === asli.toLowerCase()) return null;
+  if (!klaim || semua.includes(klaim.toLowerCase())) return null;
   return (
     `[CEK FOTO] Foto terakhir yang kami kirim captionnya: "${caption.replace(/\s+/g, ' ').trim().slice(0, 160)}" (series ${asli}). ` +
     `Jangan bilang foto itu series ${klaim}. Kalau customer bertanya apakah foto itu series ${klaim}, jawab jujur: bukan, itu series ${asli}, lalu sebut ciri ${klaim} kalau perlu.`
