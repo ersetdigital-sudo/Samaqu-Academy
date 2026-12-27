@@ -292,6 +292,7 @@ export function WaInboxView() {
     void refreshList();
     void loadWaitingList();
     const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return; // dibuka lagi = langsung segar (onVisible di bawah)
       void refreshList();
       void loadWaitingList();
     }, 60_000);
@@ -323,11 +324,17 @@ export function WaInboxView() {
 
   useEffect(() => {
     if (!selected) return;
-    const timer = setInterval(() => void openThread(selected), 60_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void openThread(selected);
+    }, 60_000);
     return () => clearInterval(timer);
   }, [selected, openThread]);
 
-  useWaRealtime({ onSignal: () => void refreshAll() });
+  useWaRealtime({
+    onSignal: () => {
+      if (document.visibilityState === 'visible') void refreshAll();
+    },
+  });
 
   // Tab Log Bot memuat datanya sendiri (lihat `LogBotView`).
 

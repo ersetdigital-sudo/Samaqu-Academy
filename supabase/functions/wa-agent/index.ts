@@ -246,16 +246,21 @@ async function isFetchableImage(url: string): Promise<boolean> {
   }
 }
 
-/** Jeda singkat 4 detik, sama seperti worker lokal; pesan beruntun tetap digabung. */
-async function debounceNewest(): Promise<void> {
+/**
+ * Jeda singkat 4 detik, sama seperti worker lokal; pesan beruntun tetap digabung.
+ * Hasil `false` = antrean PASTI kosong; gagal dibaca = `true`, supaya antrean tetap dicoba diambil.
+ */
+async function debounceNewest(): Promise<boolean> {
   const rows = await samaquGet(
-    'wa_inbox?select=created_at&status=eq.pending&order=created_at.desc&limit=1',
+    'wa_inbox?select=created_at&status=eq.pending&is_group=eq.false&order=created_at.desc&limit=1',
   );
-  const createdAt = Array.isArray(rows) ? rows[0]?.created_at : null;
-  if (!createdAt) return;
+  if (!Array.isArray(rows)) return true;
+  const createdAt = rows[0]?.created_at;
+  if (!createdAt) return false;
   const age = Date.now() - new Date(createdAt).getTime();
   const wait = Math.min(Math.max(0, 4_000 - age), 5_000);
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  return true;
 }
 
 /** Kunci per nomor WA: satu percakapan hanya diproses satu run. */
@@ -377,9 +382,15 @@ async function handoverSenders(service: SupabaseClient): Promise<Set<string>> {
 async function sweepUnclosedProofs(service: SupabaseClient): Promise<number> {
   if (!SAMAQU_SUPA_URL || !SAMAQU_SERVICE_KEY) return 0;
   const since = new Date(Date.now() - SAFETY_LOOKBACK_MS).toISOString();
+  // Hanya nomor yang mengirim gambar dan sudah dibalas yang bisa jadi kasus; percakapan nomor lain tidak perlu ditarik.
+  const media = await samaquGet(
+    `wa_inbox?select=sender&is_group=eq.false&status=eq.sent&created_at=gte.${since}&or=(media_key.not.is.null,message.ilike.${encodeURIComponent('"*[lampiran]*"')})&limit=1000`,
+  );
+  if (!Array.isArray(media) || !media.length) return 0;
+  const senders = [...new Set(media.map((row: { sender: string }) => String(row.sender)))].map(encodeURIComponent).join(',');
   const [inbox, drafts, orders, escalations, closingsRes, held] = await Promise.all([
     samaquGet(
-      `wa_inbox?select=id,sender,sender_name,message,reply_text,media_key,created_at,status&is_group=eq.false&created_at=gte.${since}&order=created_at.asc&limit=1000`,
+      `wa_inbox?select=id,sender,sender_name,message,reply_text,media_key,created_at,status&is_group=eq.false&sender=in.(${senders})&created_at=gte.${since}&order=created_at.asc&limit=1000`,
     ),
     samaquGet(`order_drafts?select=customer_whatsapp,source_inbox_id,created_at&created_at=gte.${since}&limit=1000`),
     samaquGet(`orders?select=customer_whatsapp,created_at&created_at=gte.${since}&limit=1000`),
@@ -698,21 +709,24 @@ Deno.serve(async (req) => {
       // Di mode tes, inbox_id tidak didaftarkan supaya model mengirim tanpa inbox_id.
       if (dry) ctx.senders.set(id, pengirim);
     } else {
-      // Lepas pesan yang tertahan "processing" lebih dari 3 menit (run sebelumnya putus).
-      const staleBefore = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-      await samaquPatch(
-        `wa_inbox?status=eq.processing&claimed_at=lt.${encodeURIComponent(staleBefore)}`,
-        { status: 'pending', claimed_at: null, updated_at: new Date().toISOString() },
-      );
+      // Lepas pesan yang tertahan "processing" lebih dari 3 menit (run sebelumnya putus). Cukup tiap 5 menit.
+      if (new Date().getUTCMinutes() % 5 === 0) {
+        const staleBefore = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        await samaquPatch(
+          `wa_inbox?status=eq.processing&claimed_at=lt.${encodeURIComponent(staleBefore)}`,
+          { status: 'pending', claimed_at: null, updated_at: new Date().toISOString() },
+        );
+      }
+
+      // Jeda singkat; cron tetap menjadi fallback kalau trigger langsung gagal. Antrean kosong (kasus paling sering)
+      // berhenti di sini: tidak ada yang perlu dilewati maupun diklaim.
+      const adaPesan = await debounceNewest();
 
       // Pesan jam kerja admin dilewati sebelum antrean diambil: urusan admin, bukan bot. Rentangnya dari pengaturan jadwal
       // (sudah memperhitungkan mode libur); tidak terbaca = jadwal lama (Sen-Sab 07.30-16.40).
-      await skipAdminHoursMessages(schedule ? schedule.adminWindows : adminHoursWindows(Date.now(), 3));
+      if (adaPesan) await skipAdminHoursMessages(schedule ? schedule.adminWindows : adminHoursWindows(Date.now(), 3));
 
-      // Jeda singkat; cron tetap menjadi fallback kalau trigger langsung gagal.
-      await debounceNewest();
-
-      const inbox = await opsFetch(`/api/ops/wa-inbox?limit=${batchSize()}`);
+      const inbox = adaPesan ? await opsFetch(`/api/ops/wa-inbox?limit=${batchSize()}`) : null;
       items = Array.isArray(inbox?.items) ? inbox.items : [];
       if (items.length) {
         // Trace: id pesan (`wa_inbox.id`) yang sama dipakai sampai balasan terkirim.

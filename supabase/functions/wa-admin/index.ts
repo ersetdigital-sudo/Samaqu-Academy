@@ -184,19 +184,6 @@ type AdminReplyRow = {
   media_url?: string | null;
 };
 
-/** Balasan manual admin terbaru (tabel wa_admin_replies). Gagal dibaca = daftar kosong, tidak mengganggu. */
-async function adminRepliesRecent(limit = 600): Promise<AdminReplyRow[]> {
-  try {
-    const rows = await serviceFetch(
-      `wa_admin_replies?select=id,sender,admin_email,message,sent_at,media_url&order=sent_at.desc&limit=${limit}`,
-    );
-    return Array.isArray(rows) ? rows : [];
-  } catch (e) {
-    console.error('gagal membaca balasan admin', errorMessage(e));
-    return [];
-  }
-}
-
 /** Perbarui "aktivitas terakhir" percakapan kalau kejadian ini lebih baru (preview + jam + urutan daftar). */
 function noteActivity(entry: any, at: unknown, text: unknown, from: 'customer' | 'kita') {
   const ms = Date.parse(String(at || ''));
@@ -209,54 +196,37 @@ function noteActivity(entry: any, at: unknown, text: unknown, from: 'customer' |
 }
 
 async function conversations() {
-  const [rows, handovers, pend, adminRows] = await Promise.all([
-    serviceFetch(
-      'wa_inbox?select=id,sender,sender_name,message,status,created_at,replied_at,reply_text,reply_media_url,error&order=created_at.desc&limit=600',
-    ),
+  // Database yang meringkas 600 pesan terbaru jadi satu baris per nomor (migrasi samaqu 20261228_wa_percakapan.sql):
+  // daftar ini dimuat ulang tiap 30-60 detik, jadi isi pesan lengkap tidak boleh ikut terkirim setiap kali.
+  const [rows, handovers, pend] = await Promise.all([
+    serviceFetch('rpc/samaqu_wa_percakapan'),
     handoverSet(),
     pendingBySender(),
-    adminRepliesRecent(),
   ]);
   const map = new Map<string, any>();
   const summary = { pending: 0, processing: 0, sent: 0, skipped: 0, total: 0 };
   for (const row of Array.isArray(rows) ? rows : []) {
-    const sender = String(row.sender || '');
-    if (!sender) continue;
-    summary.total += 1;
-    if (row.status === 'pending') summary.pending += 1;
-    else if (row.status === 'processing') summary.processing += 1;
-    else if (row.status === 'sent') summary.sent += 1;
-    else if (row.status === 'skipped') summary.skipped += 1;
-    let entry = map.get(sender);
-    if (!entry) {
-      entry = {
-        sender,
-        name: row.sender_name || '',
-        lastMessage: row.message || '',
-        lastAt: row.created_at,
-        lastFrom: 'customer',
-        lastStatus: row.status,
-        pending: 0,
-        sent: 0,
-        total: 0,
-        handover: handovers.has(sender),
-      };
-      map.set(sender, entry);
-    }
+    const entry = {
+      sender: row.sender,
+      name: row.name || '',
+      lastMessage: row.message || '',
+      lastAt: row.created_at,
+      lastFrom: 'customer',
+      lastStatus: row.status,
+      pending: row.pending + row.processing,
+      sent: row.sent,
+      total: row.total,
+      handover: handovers.has(row.sender),
+    };
     // Balasan kita (bot/manual) yang lebih baru dari pesan customer menjadi preview, seperti WhatsApp.
-    if ((row.reply_text || row.reply_media_url) && row.replied_at) {
-      noteActivity(entry, row.replied_at, row.reply_text || 'Foto', 'kita');
-    }
-    entry.total += 1;
-    if (row.status === 'pending' || row.status === 'processing') entry.pending += 1;
-    if (row.status === 'sent') entry.sent += 1;
-    if (!entry.name && row.sender_name) entry.name = row.sender_name;
-  }
-
-  // Balasan manual admin juga ikut menentukan preview dan urutan.
-  for (const reply of adminRows) {
-    const entry = map.get(String(reply.sender || ''));
-    if (entry) noteActivity(entry, reply.sent_at, reply.message || (reply.media_url ? 'Foto' : ''), 'kita');
+    noteActivity(entry, row.reply_at, row.reply_text, 'kita');
+    noteActivity(entry, row.admin_at, row.admin_text, 'kita');
+    map.set(row.sender, entry);
+    summary.pending += row.pending;
+    summary.processing += row.processing;
+    summary.sent += row.sent;
+    summary.skipped += row.skipped;
+    summary.total += row.total;
   }
 
   // Antrean belum dibalas yang akurat + lama menunggu (pesan tertua yang belum dibalas).
@@ -302,7 +272,7 @@ async function conversations() {
 async function messages(sender: string, limit = 100) {
   if (!sender) throw new Error('Nomor pengirim kosong.');
   const rows = await serviceFetch(
-    `wa_inbox?select=*&sender=eq.${encodeURIComponent(sender)}&order=created_at.desc&limit=${limit}`,
+    `wa_inbox?select=id,sender,sender_name,message,status,created_at,replied_at,reply_text,reply_media_url,error,media_url,filename&sender=eq.${encodeURIComponent(sender)}&order=created_at.desc&limit=${limit}`,
   );
   const list = (Array.isArray(rows) ? rows : []).reverse() as Record<string, unknown>[];
   const ids = list.map((row) => String(row.id || '')).filter(Boolean);

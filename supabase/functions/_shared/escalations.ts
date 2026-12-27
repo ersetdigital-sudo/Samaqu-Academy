@@ -41,7 +41,11 @@ function clip(text: unknown, max: number): string {
 export async function pendingFor(deps: EscalationDeps, sender: string): Promise<PendingEscalation[]> {
   const key = senderKey(sender);
   if (!key) return [];
-  const rows = await deps.samaqu(`wa_escalations?select=${COLUMNS}&status=in.(open,claimed)&order=created_at.desc&limit=500`);
+  // Saring di database (62…, 08…, +62…), bukan menarik eskalasi semua customer.
+  const forms = [key, `+${key}`, ...(key.startsWith('62') ? [`0${key.slice(2)}`] : [])].map(encodeURIComponent).join(',');
+  const rows = await deps.samaqu(
+    `wa_escalations?select=${COLUMNS}&status=in.(open,claimed)&sender=in.(${forms})&order=created_at.desc&limit=500`,
+  );
   return (Array.isArray(rows) ? rows : [])
     .filter((row: { sender?: string | null }) => senderKey(row.sender) === key)
     .map((row: Record<string, unknown>) => ({
@@ -73,7 +77,10 @@ export interface WaitingCustomer {
 
 /** Semua customer dengan Pertanyaan AI menunggu, yang paling lama menunggu di atas. */
 export async function waitingCustomers(deps: EscalationDeps): Promise<WaitingCustomer[]> {
-  const rows = await deps.samaqu(`wa_escalations?select=${COLUMNS}&status=in.(open,claimed)&order=created_at.desc&limit=1000`);
+  // Tanpa summary/customer_message: daftar ini hanya menampilkan alasan, dan `reason` selalu diisi pembuat eskalasi.
+  const rows = await deps.samaqu(
+    'wa_escalations?select=sender,sender_name,reason,created_at&status=in.(open,claimed)&order=created_at.desc&limit=1000',
+  );
   const byKey = new Map<string, WaitingCustomer>();
   // Urutan terbaru dulu: nama dan alasan pertama yang ditemui = yang terbaru.
   for (const row of Array.isArray(rows) ? rows : []) {
@@ -88,7 +95,7 @@ export async function waitingCustomers(deps: EscalationDeps): Promise<WaitingCus
         count: 1,
         oldestAt: at,
         latestAt: at,
-        latestReason: clip(row.reason || row.summary || row.customer_message, 120),
+        latestReason: clip(row.reason, 120),
         repeated: false,
       });
       continue;
@@ -97,7 +104,7 @@ export async function waitingCustomers(deps: EscalationDeps): Promise<WaitingCus
     if (at && (!entry.oldestAt || at < entry.oldestAt)) entry.oldestAt = at;
     if (at && at > entry.latestAt) {
       entry.latestAt = at;
-      entry.latestReason = clip(row.reason || row.summary || row.customer_message, 120);
+      entry.latestReason = clip(row.reason, 120);
     }
     if (!entry.name) entry.name = String(row.sender_name ?? '').trim();
   }
