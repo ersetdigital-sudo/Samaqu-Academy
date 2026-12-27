@@ -13,7 +13,7 @@ import {
   bulanTerlaris,
   isPreorderEligible,
 } from '../_shared/wa/tools-core.mjs';
-import { beratSatuan } from '../_shared/wa/berat-paket.mjs';
+import { beratSatuan, beratTerberat, cekTotalPesan, hitungBeratPaket, totalOngkir } from '../_shared/wa/berat-paket.mjs';
 import { normalizePhone, POTONG_PANJANG_LABEL } from '../_shared/wa/closing-core.mjs';
 import { runClosing } from './closing.ts';
 import { buildWaitlistEntry, cekKatalog, saveWaitlist } from './restock.ts';
@@ -202,7 +202,8 @@ export const WA_TOOLS: MimoToolDefinition[] = [
       name: 'cek_ongkir',
       description:
         'Hitung tarif J&T dari Depok ke kota + kecamatan tujuan. UTAMAKAN `items`: server menghitung ' +
-        'berat sendiri dari berat varian per ukuran, lalu berat produk (fallback 1000 g). Jangan menghitung berat manual.',
+        'berat sendiri dari database. Kirim HANYA barang yang jadi dibeli customer: form atau invoice lama yang ia kirim ulang bukan pesanan baru, ' +
+        'dan barang yang kosong tidak ikut kecuali ia setuju Pre-Order. Hasilnya memuat total siap pakai.',
       parameters: {
         type: 'object',
         properties: {
@@ -210,18 +211,18 @@ export const WA_TOOLS: MimoToolDefinition[] = [
           kecamatan: { type: 'string', description: 'Kecamatan tujuan' },
           items: {
             type: 'array',
-            description: 'Semua barang yang dikirim. Berat dihitung server dari product_id + size.',
+            description: 'Barang yang jadi dibeli saja. Kosongkan kalau customer belum memilih barang (hasilnya perkiraan satu baju).',
             items: {
               type: 'object',
               properties: {
                 product_id: { type: 'string', description: 'id dari hasil cari_produk' },
                 size: { type: 'string', description: 'Ukuran, mis. M / XL' },
                 quantity: { type: 'integer', description: 'Jumlah' },
+                preorder: { type: 'boolean', description: 'true kalau ukurannya kosong dan customer mau Pre-Order' },
               },
               required: ['product_id', 'quantity'],
             },
           },
-          berat_gram: { type: 'integer', description: 'Hanya dipakai kalau items tidak dikirim' },
         },
         required: ['kota', 'kecamatan'],
       },
@@ -658,6 +659,9 @@ export interface ToolContext {
   /** Kandidat saat customer bilang "yg ini" dan pilihannya lebih dari satu. */
   pilihanKabur?: string[];
   pernahBeli?: boolean;
+  /** Hasil cek_ongkir terakhir run ini, untuk mencocokkan total di kirim_wa. */
+  ongkirTerakhir?: ReturnType<typeof totalOngkir>;
+  totalDitolak?: number;
   /** URL foto kain (dari info_bahan) -> kode kainnya, supaya foto tidak diberi caption kain lain. */
   fotoKain?: Map<string, string>;
   /** Catatan pesanan customer run ini (wa_order_notes); lihat catatan-pesanan.ts. */
@@ -883,32 +887,25 @@ export async function executeTool(
         // berat satu baju untuk pesanan 2 baju sehingga tarif keluar 9.000 padahal
         // berat total seharusnya lebih tinggi. Berat tiap baju diambil dari produk.
         const items = Array.isArray(args.items) ? args.items : [];
-        let weight = Number(args.berat_gram) || 0;
-
-        if (items.length > 0) {
-          const [productsJson, variantsJson] = await Promise.all([
-            opsFetch('/api/ops/products'),
-            opsFetch('/api/ops/product-variants'),
-          ]);
-          const products = new Map<string, any>(
-            (productsJson?.items || []).map((p: any) => [String(p.id), p]),
-          );
-
-          let total = 0;
-          for (const item of items) {
-            const productId = String(item?.product_id || '').trim();
-            if (!productId) continue;
-            const quantity = Math.max(1, Number(item?.quantity) || 1);
-            const unit = beratSatuan(item, variantsJson?.items, products.get(productId)) ?? 1000;
-            total += unit * quantity;
-          }
-          if (total > 0) weight = total;
+        const variants = (await opsFetch('/api/ops/product-variants'))?.items || [];
+        const paket = items.length ? hitungBeratPaket(items, variants) : null;
+        if (paket?.error) return { isError: true, text: paket.error };
+        const kosong = (paket?.kosong || []).filter((k: any) => k.item?.preorder !== true);
+        if (kosong.length) {
+          return {
+            isError: true,
+            text:
+              `Ongkir BELUM dihitung, stok tidak cukup: ${kosong.map((k: any) => `${k.nama} (stok ${k.stok}, diminta ${k.diminta})`).join('; ')}. ` +
+              'Panggil lagi TANPA barang itu. Kalau customer memang mau Pre-Order barang itu, beri preorder: true.',
+          };
         }
+        // Barang belum dipilih: perkiraan satu baju dari berat terberat di database, bukan angka karangan.
+        const weight = paket?.gram || beratTerberat(variants);
 
         if (!weight || weight <= 0) {
           return {
             isError: true,
-            text: 'Berat paket belum bisa dihitung. Kirim `items` (product_id, size, quantity) dari hasil cari_produk.',
+            text: 'Berat tidak terbaca dari database. Jangan menebak ongkir; coba lagi atau teruskan ke admin.',
           };
         }
 
@@ -926,14 +923,21 @@ export async function executeTool(
         if (!res.ok) {
           return { isError: true, text: `Gagal cek ongkir: ${json?.error || `HTTP ${res.status}`}.` };
         }
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        ctx.ongkirTerakhir = paket ? totalOngkir(paket, rows) : null;
+        const catatan = paket
+          ? `Barang yang dihitung (berat dari database): ${(paket.rincian || []).join('; ')}. Kalau ada yang tidak jadi dibeli customer, hitung ulang tanpa barang itu.` +
+            (ctx.ongkirTerakhir ? `\n${ctx.ongkirTerakhir.teks}` : '')
+          : 'PERKIRAAN untuk satu baju (barang belum dipilih). Jangan sebut total; hitung ulang dengan `items` setelah customer memilih.';
         return {
-          text: buildOngkirText({
-            rows: Array.isArray(json?.data) ? json.data : [],
-            kota: String(args.kota || ''),
-            kecamatan: String(args.kecamatan || ''),
-            berat_gram: weight,
-            configured: json?.configured,
-          }),
+          text:
+            buildOngkirText({
+              rows,
+              kota: String(args.kota || ''),
+              kecamatan: String(args.kecamatan || ''),
+              berat_gram: weight,
+              configured: json?.configured,
+            }) + `\n${catatan}`,
         };
       }
 
@@ -1029,7 +1033,9 @@ export async function executeTool(
             Number(variant?.prices?.[size]) ||
             Number(product.price) ||
             0;
-          weight += (beratSatuan(item, variantsJson?.items, product) ?? 1000) * quantity;
+          const gram = beratSatuan(item, variantsJson?.items, product);
+          if (gram === null) return { isError: true, text: `Berat ${product.name} belum diisi di database. Jangan ditebak: teruskan ke admin.` };
+          weight += gram * quantity;
           const kain = product.jenis_kain?.name || product.kain;
           const label = [product.name, product.series].filter(Boolean).join(' ') +
             (kain ? ` (kain ${kain})` : '') + (size ? ` ${size}` : '');
@@ -1652,6 +1658,12 @@ export async function executeTool(
         if (poSalah) {
           ctx.rekapWarned.add('po-ready');
           return { isError: true, text: poSalah };
+        }
+        // Dua kali per run: cukup untuk hitung ulang, tanpa membuat customer ditinggal tanpa balasan.
+        const totalSalah = (ctx.totalDitolak || 0) < 2 ? cekTotalPesan(pesan, ctx.ongkirTerakhir) : null;
+        if (totalSalah) {
+          ctx.totalDitolak = (ctx.totalDitolak || 0) + 1;
+          return { isError: true, text: totalSalah };
         }
         if (ctx.pernahBeli && /pembelian pertama/i.test(pesan)) return { isError: true, text: PESAN_PERNAH_BELI };
         // Ditolak sekali saja supaya customer tidak ditinggal tanpa balasan.

@@ -14,7 +14,7 @@ import {
   fetchJntStatus,
   formatAcademyProductDetail,
 } from '../_shared/wa/tools-core.mjs';
-import { hitungBeratPaket } from '../_shared/wa/berat-paket.mjs';
+import { beratTerberat, hitungBeratPaket, totalOngkir } from '../_shared/wa/berat-paket.mjs';
 import { readPromoStatus } from '../wa-agent/promo-status.ts';
 
 /**
@@ -398,7 +398,8 @@ function buildServer(): McpServer {
         'Hitung tarif pengiriman J&T dari Depok ke kota + kecamatan tujuan. Pakai nama kota dan kecamatan ' +
         'Indonesia. WAJIB kirim `items` berisi SEMUA barang (product_id dari tulisan "id:" di hasil cari_produk, ' +
         'ukuran, jumlah): berat paket dihitung server dari berat asli di database. JANGAN menebak atau menghitung ' +
-        'berat sendiri. Panggil SATU kali untuk seluruh paket, jangan mengalikan ongkir satu barang.',
+        'berat sendiri. Kirim hanya barang yang JADI dibeli: form atau invoice lama yang dikirim ulang customer bukan pesanan baru. ' +
+        'Hasilnya memuat total siap pakai. Panggil SATU kali untuk seluruh paket, jangan mengalikan ongkir satu barang.',
       inputSchema: {
         kota: z.string().min(1).describe('Kota/kabupaten tujuan, mis. Depok, Kab. Bogor, Kota Bandung'),
         kecamatan: z.string().min(1).describe('Kecamatan tujuan, mis. Sukmajaya, Cibinong'),
@@ -418,21 +419,18 @@ function buildServer(): McpServer {
           .int()
           .positive()
           .optional()
-          .describe('HANYA kalau admin menyebut berat hasil timbang. Jangan diisi perkiraan. Diabaikan kalau items diisi.'),
+          .describe('Jangan diisi perkiraan. Tanpa items hasilnya hanya perkiraan, tidak boleh untuk invoice.'),
       },
     },
     async ({ kota, kecamatan, items, berat_gram }) => {
       try {
-        let berat = berat_gram || 0;
-        let catatan = 'PERHATIAN: berat ini angka kiriman, bukan dari database. Untuk rincian atau invoice, panggil lagi dengan `items`.';
-        if (items?.length) {
-          const varianJson = await opsFetch('/api/ops/product-variants');
-          const paket = hitungBeratPaket(items, varianJson?.items || []);
-          if (paket.error) return failure(paket.error);
-          berat = paket.gram || 0;
-          catatan = `Berat dari database: ${(paket.rincian || []).join('; ')}`;
-        }
-        if (!berat) return failure('Kirim `items` (product_id, size, quantity) dari hasil cari_produk. Berat dihitung dari database, jangan ditebak.');
+        const varian = (await opsFetch('/api/ops/product-variants'))?.items || [];
+        const paket = items?.length ? hitungBeratPaket(items, varian) : null;
+        if (paket?.error) return failure(paket.error);
+        // Tanpa items (termasuk konektor yang masih memakai daftar alat lama): minimal seberat baju terberat di database.
+        const terberat = beratTerberat(varian);
+        const berat = paket?.gram || Math.max(berat_gram || 0, terberat);
+        if (!berat) return failure('Berat tidak terbaca dari database. Jangan menebak ongkir; coba lagi.');
         const res = await fetch(`${BASE_URL}/api/shipping/jnt-cost`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -442,9 +440,20 @@ function buildServer(): McpServer {
         if (!res.ok) {
           return failure(`Gagal cek ongkir: ${body?.error || `HTTP ${res.status}`}. Cek ejaan kota/kecamatan.`);
         }
+        const rows = Array.isArray(body?.data) ? body.data : [];
+        const catatan = paket
+          ? [
+              `Barang yang dihitung (berat dari database): ${(paket.rincian || []).join('; ')}`,
+              paket.kosong?.length
+                ? `STOK TIDAK CUKUP: ${paket.kosong.map((k: any) => `${k.nama} (stok ${k.stok}, diminta ${k.diminta})`).join('; ')}. Hitung ulang tanpa barang itu, kecuali customer setuju Pre-Order.`
+                : '',
+              totalOngkir(paket, rows)?.teks || '',
+            ].filter(Boolean).join('\n')
+          : `PERKIRAAN, bukan untuk rincian atau invoice: barangnya tidak disebut, dihitung ${berat} g (baju terberat di database ${terberat} g). Panggil lagi dengan \`items\`. ` +
+            'Kalau alat ini tidak punya isian `items`, konektor MCP SAMAQU perlu disambungkan ulang.';
         return text(
           buildOngkirText({
-            rows: Array.isArray(body?.data) ? body.data : [],
+            rows,
             kota,
             kecamatan,
             berat_gram: berat,
