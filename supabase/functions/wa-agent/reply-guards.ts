@@ -64,6 +64,23 @@ export function cekSeriesFotoTerakhir(pesan: string, captionFoto: string | undef
   );
 }
 
+/**
+ * Perawatan kain (27 Des 2026): bot menawarkan "video singkat cara perawatan" yang tidak pernah ada, dan membolehkan cuci mesin
+ * padahal panduan resmi hanya cuci tangan atau dry clean. null = aman.
+ */
+export function cekPerawatan(pesan: string): string | null {
+  const teks = String(pesan || '');
+  if (!/perawatan|merawat|dirawat|dicuci|\bcuci|setrika/i.test(teks)) return null;
+  const video = /\bvideo/i.test(teks);
+  const mesin = teks.split(/[.!?\n]+/).some((k) => /mesin/i.test(k) && /boleh|aman|bisa/i.test(k) && !/jangan|hindari|belum|tidak|nggak|gak/i.test(k));
+  if (!video && !mesin) return null;
+  return (
+    `[PERAWATAN] ${video ? 'Video perawatan TIDAK ADA, jangan menawarkan atau menjanjikannya. ' : ''}` +
+    `${mesin ? 'Panduan resmi tidak membolehkan cuci mesin. ' : ''}` +
+    'Jawab hanya dari panduan resmi: cuci tangan atau dry clean, jangan diperas terlalu kuat, jangan dijemur di bawah matahari langsung, setrika suhu sedang. Tulis ulang tanpa tawaran apa pun di akhir.'
+  );
+}
+
 /** Satu kalimat pendek yang wajib menyertai tawaran kain C-01 (lebih tipis dari B-01). */
 export const CATATAN_C01 = 'Kain C-01 ini lebih tipis dari B-01 ya Ka.';
 

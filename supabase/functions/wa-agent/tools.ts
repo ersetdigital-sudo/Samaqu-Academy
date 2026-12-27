@@ -40,6 +40,7 @@ import { bandingInvoice, gabungCatatan, masihBerlaku, pesananBaruDitutup, SKEMA_
 import { labelPermintaan, pesanMenyuruhBayar, pesanPotongTanpaBaju, pesanRekapKurang, pesanTanpaBaju, permintaanTerakhir, potongTanpaBaju, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat, tanpaBaju } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
 import {
+  cekPerawatan,
   cekSeriesFotoTerakhir,
   denganCatatanC01,
   dropRepeatGreeting,
@@ -1671,6 +1672,8 @@ export async function executeTool(
           ctx.rekapWarned.add('pilihan-kabur');
           return { isError: true, text: pesanPilihanKabur(ctx.pilihanKabur) };
         }
+        const rawat = cekPerawatan(pesan);
+        if (rawat) return { isError: true, text: rawat };
         const seriesFoto = cekSeriesFotoTerakhir(pesan, ctx.fotoTerakhir);
         if (seriesFoto) return { isError: true, text: seriesFoto };
         // Tawaran kain C-01 selalu disertai satu kalimat pendek: lebih tipis dari B-01 (sekali per chat).
