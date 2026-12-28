@@ -63,9 +63,6 @@ export interface RekapOutput {
 
 export const rupiah = (value: unknown) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
 
-/** DP Pre-Order = 50% dari total (termasuk ongkir), dibulatkan; sama dengan aturan menu Pre-Order di website. */
-export const dpPreorder = (total: number) => Math.round((Number(total) || 0) * 0.5);
-
 /** Ongkir yang ditagih untuk satu layanan: setelah promo kalau ada, kalau tarif J&T. */
 export const ongkirBayar = (service: RekapService) => (service.promoLabel && typeof service.payCost === 'number' ? service.payCost : service.cost);
 
@@ -155,14 +152,11 @@ export function buildRekap(input: RekapInput): RekapOutput {
   blocks.push(ongkir);
   blocks.push(`Total: ${rupiah(total)}`);
   if (adaPO) {
-    // Invoice Pre-Order: estimasi 21 hari, DP 50% atau lunas, tidak bisa dibatalkan.
-    const dp = dpPreorder(total);
+    // Invoice Pre-Order: estimasi 21 hari, lunas di awal (tanpa DP, keputusan Surya 28 Des 2026), tidak bisa dibatalkan.
     blocks.push('Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.');
     blocks.push(
       [
-        'Pembayaran via transfer:',
-        `DP 50%: ${rupiah(dp)}`,
-        `Sisa ${rupiah(total - dp)} dilunasi sebelum barang dikirim. Boleh juga langsung lunas di awal: ${rupiah(total)}.`,
+        'Pembayaran lunas di awal via transfer:',
         ...(input.rekening || []),
       ].join('\n'),
     );

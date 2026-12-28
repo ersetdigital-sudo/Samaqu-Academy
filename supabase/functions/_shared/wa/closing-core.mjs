@@ -55,9 +55,10 @@ export function buildClosingAddress(input) {
 export function buildClosingAdminMessage(input) {
   const address = buildClosingAddress(input);
   const manual = input?.draft === "failed";
+  const jenis = input?.preorder ? "Closing PRE-ORDER baru dari AI" : "Closing baru dari AI";
   const lines = manual
     ? [
-        "Closing baru dari AI, tapi draft GAGAL dibuat. Tolong input manual ya.",
+        `${jenis}, tapi draft GAGAL dibuat. Tolong input manual ya.`,
         "",
         "TEMPEL ALAMAT:",
         address,
@@ -65,7 +66,7 @@ export function buildClosingAdminMessage(input) {
         "PESANAN:",
       ]
     : [
-        "Closing baru dari AI, draft sudah masuk Perlu Review. Tolong dicek & approve ya.",
+        `${jenis}, draft sudah masuk Perlu Review. Tolong dicek & approve ya.`,
         "",
         address,
         "",

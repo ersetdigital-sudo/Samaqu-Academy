@@ -136,7 +136,7 @@ export function cekPreorder(pesan: string, rows: StokRow[] | undefined, pilihan:
       message:
         `[CEK PO: ${warnaKonteks.join('/')}] Pre-Order BISA untuk thobe ${WARNA_PO.join(', ')} (kain B-01/B-02), proses 21 hari. ` +
         'Jangan bilang pre-order belum/tidak bisa. Tawarkan Pre-Order; kalau customer setuju, lanjutkan sampai invoice Pre-Order ' +
-        '(rekap_pesanan dengan preorder: true), lalu teruskan_admin setelah customer transfer.',
+        '(rekap_pesanan dengan preorder: true), lalu catat_closing setelah customer transfer lunas.',
     };
   }
 
@@ -154,7 +154,7 @@ export function cekPreorder(pesan: string, rows: StokRow[] | undefined, pilihan:
           ok: false,
           message:
             `[CEK PO: ${w} size ${habis.join('/')}] Warna ini boleh Pre-Order saat kosong. Tawarkan Pre-Order (proses 21 hari) di pesan yang sama, ` +
-            'singkat, tanpa menjelaskan DP dulu. Contoh: "Broken White size L lagi kosong Ka, tapi bisa pre-order. Prosesnya 21 hari."',
+            'singkat, tanpa menjelaskan pembayaran dulu. Contoh: "Broken White size L lagi kosong Ka, tapi bisa pre-order. Prosesnya 21 hari."',
         };
       }
     }

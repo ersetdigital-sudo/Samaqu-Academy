@@ -177,7 +177,7 @@ const { buildRekap } = await import('../supabase/functions/wa-agent/rekap-format
 const REKENING = ['Bank TEST 0000000000', 'a.n. Pemilik Contoh'];
 const garisPO = { label: 'Thobe Broken White Jiharkah (kain B-01) L', quantity: 1, amount: 359000, produk: 'Thobe Broken White Jiharkah (kain B-01)', size: 'L', unit: 359000, preorder: true };
 const ez = { name: 'EZ', cost: 9000, etd: '2-4', payCost: 0, discount: 9000, promoLabel: 'Promo' };
-await cek('invoice Pre-Order persis format yang disetujui (DP 50%, estimasi 21 hari, tidak bisa dibatalkan)', () => {
+await cek('invoice Pre-Order persis format yang disetujui (lunas di awal, estimasi 21 hari, tidak bisa dibatalkan)', () => {
   const r = buildRekap({ lines: [garisPO], services: [ez], chosenService: 'EZ', bonus: null, nama: 'Budi Contoh', nomor: '6281200000000', alamat: 'Jl. Contoh No. 1, Kel. Satu, Kec. Dua, Kota Tiga, Provinsi Empat', rekening: REKENING });
   assert.equal(r.final, true);
   assert.equal(r.customerText, [
@@ -186,7 +186,7 @@ await cek('invoice Pre-Order persis format yang disetujui (DP 50%, estimasi 21 h
     'Pesanan:\n1 x Thobe Broken White Jiharkah (kain B-01), size L (Pre-Order)\nRp359.000',
     'Ongkir J&T EZ (estimasi 2-4 hari): ~Rp9.000~ Gratis', 'Total: Rp359.000',
     'Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.',
-    'Pembayaran via transfer:\nDP 50%: Rp179.500\nSisa Rp179.500 dilunasi sebelum barang dikirim. Boleh juga langsung lunas di awal: Rp359.000.\nBank TEST 0000000000\na.n. Pemilik Contoh',
+    'Pembayaran lunas di awal via transfer:\nBank TEST 0000000000\na.n. Pemilik Contoh',
     'Pesanan pre-order tidak bisa dibatalkan ya Ka.', 'Kalau sudah transfer, kirim bukti transfernya di sini ya.',
   ].join('\n\n'));
 });
@@ -195,11 +195,11 @@ await cek('invoice reguler tidak berubah (tanpa kata Pre-Order, tanpa DP)', () =
   assert.match(r.customerText, /^Ini rinciannya ya Ka:\n\nINVOICE PESANAN SAMAQU\n/);
   assert.doesNotMatch(r.customerText, /Pre-Order|DP 50%|21 hari/);
 });
-await cek('invoice campuran (ready + PO): hanya baris PO bertanda, DP dari total semua barang + ongkir', () => {
+await cek('invoice campuran (ready + PO): hanya baris PO bertanda, dibayar penuh dari total semua barang + ongkir', () => {
   const ready = { label: 'Thobe Navy Jiharkah M', quantity: 1, amount: 359000, produk: 'Thobe Navy Jiharkah (kain B-01)', size: 'M', unit: 359000 };
   const r = buildRekap({ lines: [ready, garisPO], services: [{ name: 'EZ', cost: 10000, etd: '2-4' }], chosenService: 'EZ', rekening: REKENING });
   assert.match(r.customerText, /size M\nRp359\.000/); assert.match(r.customerText, /size L \(Pre-Order\)/);
-  assert.match(r.customerText, /Total: Rp728\.000/); assert.match(r.customerText, /DP 50%: Rp364\.000/);
+  assert.match(r.customerText, /Total: Rp728\.000/); assert.doesNotMatch(r.customerText, /\bDP\b|Sisa/);
 });
 await cek('cari_produk menandai PRE-ORDER: BISA untuk ukuran habis (Superblack B-01), tidak untuk C-01', () => {
   const t = cari({ cari: 'Superblack Jiharkah' });
@@ -231,7 +231,7 @@ await cek('warna yang tidak boleh PO (Navy) kosong -> tidak dipaksa PO', async (
 await cek('teruskan_admin untuk Pre-Order membawa invoice PO yang sudah dikirim ke customer', async () => {
   const invoice = 'Ini rinciannya ya Ka:\n\nINVOICE PESANAN PRE-ORDER SAMAQU\n\nNama: Budi\n\nTotal: Rp359.000';
   const c: any = { dry: true, senders: new Map(), handled: new Set(), outbox: [] as any[], chatLines: ['Mau pre-order', invoice, 'sudah transfer'] };
-  await executeTool('teruskan_admin', JSON.stringify({ pesan: 'Customer mau Pre-Order Broken White Jiharkah L. Sudah transfer DP Rp179.500.', alasan: 'customer mau Pre-Order', nama_customer: 'Budi', nomor_customer: '6281200000000' }), c);
+  await executeTool('teruskan_admin', JSON.stringify({ pesan: 'Customer mau Pre-Order Broken White Jiharkah L. Transfer kurang Rp179.500.', alasan: 'customer mau Pre-Order', nama_customer: 'Budi', nomor_customer: '6281200000000' }), c);
   assert.match(c.outbox[0].pesan, /Invoice Pre-Order yang dikirim ke customer/); assert.match(c.outbox[0].pesan, /INVOICE PESANAN PRE-ORDER SAMAQU/);
 });
 

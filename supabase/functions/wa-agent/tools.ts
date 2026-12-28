@@ -388,6 +388,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
                 size: { type: 'string' },
                 quantity: { type: 'integer' },
                 price: { type: 'integer' },
+                preorder: { type: 'boolean', description: 'true untuk barang yang bertanda (Pre-Order) di invoice' },
               },
               required: ['product_id', 'color', 'size', 'quantity'],
             },
@@ -1119,10 +1120,9 @@ export async function executeTool(
             `CATATAN INTERNAL (jangan dikirim): bonus ${bonusCover ? 'YA' : 'TIDAK'} — ${partai.diskon > 0 ? 'pesanan partai tidak dapat free cover' : bonus.reason}.`,
             catatanPartai(partai) ? `CATATAN INTERNAL (jangan dikirim): ${catatanPartai(partai)} sudah termasuk di Total.` : '',
             poItems.size && rekap.final
-              ? 'CATATAN INTERNAL (jangan dikirim): ini invoice PRE-ORDER. JANGAN panggil catat_closing (stok kosong akan ditolak). ' +
-                'Setelah customer transfer dan mengirim bukti: cek nominal = DP 50% atau lunas sesuai invoice, lalu panggil teruskan_admin ' +
-                '(alasan "customer mau Pre-Order") dengan data: produk/warna/kain/size/jumlah, nama, alamat lengkap + kecamatan/kota/provinsi/kode pos, ' +
-                'kurir + ongkir, DP atau lunas + nominal yang ditransfer. Baru balas customer: pesanan pre-order sudah dicatat tim admin, nanti dikabari.'
+              ? 'CATATAN INTERNAL (jangan dikirim): ini invoice PRE-ORDER, dibayar LUNAS di awal, tidak ada DP. ' +
+                'Setelah customer transfer penuh dan mengirim bukti: panggil catat_closing seperti biasa, dengan preorder: true pada barang Pre-Order. ' +
+                'Customer transfer kurang dari total: JANGAN catat_closing, panggil teruskan_admin.'
               : '',
             (() => {
               // Promo ongkir: catat_closing perlu tahu tarif J&T asli (`ongkir_asli`) di samping ongkir yang dibayar.
@@ -1869,7 +1869,7 @@ export async function executeTool(
           method: 'POST',
           body: JSON.stringify({ target: ADMIN_WA, message: isi }),
         });
-        // Pre-Order yang sudah dibayar diinput admin (tanpa catat_closing), jadi catatannya ditutup di sini.
+        // Pre-Order yang pembayarannya dioper ke admin (mis. kurang bayar) diinput admin, jadi catatannya ditutup di sini.
         if (invoicePO && ctx.proofs?.mediaIds.size) await tutupCatatan(ctx, normPhone(sender));
         return { text: `Diteruskan ke admin ${json?.target || ADMIN_WA}.` };
       }

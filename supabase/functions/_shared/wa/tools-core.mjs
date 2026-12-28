@@ -322,7 +322,7 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
       `${total != null ? ` — total ${total}` : ""}\n` +
       (colors.length ? colors.join("\n") : "  (tidak ada ukuran yang dijual)") +
       (po && habisUkuran.length
-        ? `\n  PRE-ORDER: BISA untuk ukuran yang habis (${habisUkuran.join(", ")}), proses 21 hari. Tawarkan Pre-Order kalau customer meminta ukuran ini.`
+        ? `\n  PRE-ORDER: BISA untuk ukuran yang habis (${habisUkuran.join(", ")}), proses 21 hari, dibayar LUNAS di awal (tidak ada DP). Tawarkan Pre-Order kalau customer meminta ukuran ini; soal bayar dijelaskan setelah customer setuju.`
         : "") +
       (academyInfo ? `\n  info: ${academyInfo}` : "")
     );

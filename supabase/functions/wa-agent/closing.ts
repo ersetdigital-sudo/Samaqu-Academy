@@ -9,6 +9,8 @@ import {
 import { COVER_KOKO, COVER_THOBE, coverForCategory } from './cover-stock.ts';
 import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
+import { rekapTerakhirDiChat } from './rekap-lengkap.ts';
+import { isPreorderEligible } from '../_shared/wa/tools-core.mjs';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
 
 /**
@@ -40,6 +42,11 @@ export interface ClosingContext {
   dariAdmin?: boolean;
 }
 
+/** Pesanan PO belum bisa disiapkan/dikirim, jadi konfirmasi pembayarannya beda dari pesanan ready. */
+const BALASAN_PREORDER =
+  ' Ini PRE-ORDER: balas customer PERSIS "Alhamdulillah, pembayarannya sudah masuk Ka. Makasih ya sudah belanja di SAMAQU.\n\n' +
+  'Pre-ordernya langsung saya proses, estimasinya 21 hari. Nanti saya kabari di sini kalau sudah dikirim." Jangan panggil teruskan_admin lagi.';
+
 type DraftResult = 'saved' | 'duplicate' | 'failed';
 
 export function draftItems(items: any[]) {
@@ -53,7 +60,30 @@ export function draftItems(items: any[]) {
     // Cover + Hanger yang dikirim bot = DIBELI customer (tawaran berbayar). Bonus gratis selalu ditambah server, bukan bot.
     // Tanda ini mencegah draft memberi diskon promo gratis cover pada baris yang customer bayar.
     ...(String(item?.product_id || '').trim() === 'cover-hanger' ? { cover_berbayar: true } : {}),
+    ...(item?.preorder === true ? { is_preorder_item: true } : {}),
   }));
+}
+
+/** Deadline produksi bawaan PO: 14 hari dari hari ini (WIB), sama dengan form Pre-Order di panel. */
+const deadlinePreorder = () => new Date(Date.now() + (7 * 3600 + 14 * 86400) * 1000).toISOString().slice(0, 10);
+
+/**
+ * Pisahkan barang yang stoknya kurang: Pre-Order sah (produknya boleh PO DAN ditandai model atau invoice terakhirnya
+ * invoice Pre-Order) atau benar-benar kurang. Tanda `preorder` pada barang yang stoknya ada dibuang (= barang ready).
+ */
+export function pisahPreorder(items: any[], variants: any[], products: any[], invoicePO: boolean) {
+  const byId = new Map<string, any>((products || []).map((p: any) => [String(p.id), p]));
+  const kurang: ReturnType<typeof findStockShortages> = [];
+  const hasil = items.map((item) => {
+    const { preorder, ...ready } = item;
+    const s = findStockShortages([ready], variants);
+    if (!s.length) return ready;
+    if ((preorder === true || invoicePO) && isPreorderEligible(byId.get(String(item?.product_id || '').trim()))) return { ...ready, preorder: true };
+    kurang.push(...s);
+    return ready;
+  });
+  // Baris ready yang sama ditulis dua kali tetap dijumlah, seperti sebelum ada Pre-Order.
+  return { items: hasil, kurang: kurang.length ? kurang : findStockShortages(hasil.filter((i) => !i.preorder), variants) };
 }
 
 /**
@@ -166,6 +196,10 @@ export async function saveDraft(
       postal_code: String(args.kode_pos || '').trim(),
     },
     items: draftItems(items),
+    // Pre-Order: website menentukan ulang baris PO dari stok; nominal = tagihan yang sudah lunas.
+    ...(items.some((item: any) => item?.preorder === true)
+      ? { is_preorder: true, preorder_deadline: deadlinePreorder(), preorder_nominal: Math.round(Number(args.nominal) || 0) }
+      : {}),
   };
   try {
     const saved = await deps.opsFetch('/api/ops/perlu-review', {
@@ -251,7 +285,12 @@ export async function runClosing(
   // Stok dicek ulang di kode sebelum closing dicatat. Gagal ambil data stok = lewati (fail-open).
   try {
     const variantsJson = await deps.opsFetch('/api/ops/product-variants');
-    const shortages = findStockShortages(items, variantsJson?.items || []);
+    const variants = variantsJson?.items || [];
+    // Katalog gagal dibaca = tidak ada yang dianggap boleh PO, jadi stok kurang tetap ditolak.
+    const products = findStockShortages(items, variants).length ? (await deps.opsFetch('/api/ops/products').catch(() => null))?.items || [] : [];
+    const invoicePO = /INVOICE PESANAN PRE-ORDER/i.test(rekapTerakhirDiChat(ctx.chatLines || []));
+    const { items: ditandai, kurang: shortages } = pisahPreorder(items, variants, products, invoicePO);
+    args = { ...args, items: ditandai, preorder: ditandai.some((item: any) => item.preorder === true) };
     if (shortages.length) return { isError: true, text: stockShortageText(shortages, { sudahTransfer: true }) };
   } catch {
     // data stok tidak terbaca: jangan menghalangi closing
@@ -379,7 +418,7 @@ export async function runClosing(
     : await ctx.service.from('wa_closings').insert(payload);
   if (write.error) return { isError: true, text: `Gagal catat closing: ${write.error.message}` };
 
-  const draft = await saveDraft(args, nomor, proofUrl, deps);
+  const draft = await saveDraft({ ...args, nominal }, nomor, proofUrl, deps);
   if (!ctx.dariAdmin || draft.result === 'failed') await notifyAdmin(args, nomor, nominal, proofUrl, draft.result, deps);
   // Tetap diisi walau rekap dilewati: penanda ini mencegah closing yang sama diproses dua kali.
   await ctx.service
@@ -393,6 +432,6 @@ export async function runClosing(
     };
   }
   return {
-    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}${ctx.dariAdmin ? '' : ', admin sudah dikabari'}: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}`,
+    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}${ctx.dariAdmin ? '' : ', admin sudah dikabari'}: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}${args.preorder ? BALASAN_PREORDER : ''}`,
   };
 }
