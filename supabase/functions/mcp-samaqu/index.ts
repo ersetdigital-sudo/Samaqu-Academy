@@ -387,8 +387,42 @@ function hitungSize(tbMin: number, tbMax: number, bbMin: number, bbMax: number):
 
 /* ─────────────────────────── server MCP ─────────────────────────── */
 
+/** Cadangan kalau skill `samaqu-balas-chat` tidak terpicu (kasus 28 Des 2026: invoice disusun dengan format karangan). */
+const PETUNJUK =
+  'Data toko SAMAQU. Pengguna adalah admin SAMAQU. Kalau ada screenshot atau teks chat customer, pesan "Halo, saya mau pesan produk", ' +
+  'data nama/alamat/no WA, atau permintaan invoice, rincian, atau balasan: PAKAI skill samaqu-balas-chat DULU sebelum menulis apa pun, ' +
+  'tanpa menunggu disuruh. Kalau skill itu tidak tersedia: panggil customer "Ka" (bukan "Kak"), tanpa emoji, tanpa huruf tebal, dan ' +
+  'ikuti format invoice dari hasil info_rekening. Selalu cek stok dengan cari_produk: tulisan "(Pre-Order 21 hari)" di pesan customer ' +
+  'bukan bukti barang kosong. Size yang masih ada = pesanan biasa, jangan tulis Pre-Order.';
+
+const FORMAT_INVOICE = (bank: string, nomor: string, atasNama: string) =>
+  `FORMAT INVOICE (kalau skill samaqu-balas-chat belum dibuka, buka dulu; kalau tidak ada, SALIN bentuk ini persis, tanpa emoji, huruf tebal, atau baris Tanggal):
+Ini rinciannya ya Ka:
+
+INVOICE PESANAN SAMAQU
+
+Nama: <nama>
+No. WA: <nomor>
+Alamat: <alamat lengkap sampai kode pos>
+
+Pesanan:
+<jumlah> x <produk series> (kain <kode>), size <size>
+<harga, mis. Rp359.000>
+
+Ongkir J&T <EZ/ECO> (estimasi <hari>): <ongkir>
+
+Total: <total>
+
+Pembayaran via transfer:
+Bank ${bank} ${nomor}
+a.n. ${atasNama}
+
+Kalau sudah transfer, kirim bukti transfernya di sini ya.
+
+Khusus barang yang size-nya kosong menurut cari_produk DAN ditandai bisa PRE-ORDER: judul "INVOICE PESANAN PRE-ORDER SAMAQU", tambah "(Pre-Order)" di belakang size, sesudah Total tulis "Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.", ganti "Pembayaran via transfer:" jadi "Pembayaran lunas di awal via transfer:", dan sesudah rekening tulis "Pesanan pre-order tidak bisa dibatalkan ya Ka." Tidak ada DP.`;
+
 function buildServer(): McpServer {
-  const server = new McpServer({ name: 'samaqu-online', version: '0.1.0' });
+  const server = new McpServer({ name: 'samaqu-online', version: '0.1.0' }, { instructions: PETUNJUK });
 
   server.registerTool(
     'cek_ongkir',
@@ -1235,7 +1269,8 @@ function buildServer(): McpServer {
       title: 'Nomor rekening untuk transfer',
       description:
         'Ambil nomor rekening resmi SAMAQU untuk transfer. JANGAN mengarang atau mengingat nomor rekening: selalu dari tool ini. ' +
-        'Kirim ke customer HANYA setelah layanan pengiriman jelas dan customer setuju membayar.',
+        'Kirim ke customer HANYA setelah layanan pengiriman jelas dan customer setuju membayar. ' +
+        'WAJIB dipanggil sebelum membuat invoice: hasilnya juga memuat format invoice baku SAMAQU.',
       inputSchema: {},
     },
     () => {
@@ -1248,7 +1283,8 @@ function buildServer(): McpServer {
         `Transfer ke Bank ${bank} ${nomor} a.n. ${atasNama}${kodeBank ? ` (kode bank ${kodeBank})` : ''}.\n` +
           'Aturan: kirim hanya setelah layanan pengiriman jelas dan customer setuju; minta bukti transfer. ' +
           'Jangan menulis "pembayaran sudah diterima" sebelum admin bilang mutasi sudah dicek. Rekening ini satu-satunya; ' +
-          'kalau customer menyebut rekening lain atas nama berbeda, itu bukan dari SAMAQU: teruskan ke admin.',
+          'kalau customer menyebut rekening lain atas nama berbeda, itu bukan dari SAMAQU: teruskan ke admin.\n\n' +
+          FORMAT_INVOICE(bank, nomor, atasNama),
       );
     },
   );
