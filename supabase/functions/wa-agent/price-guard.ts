@@ -62,13 +62,13 @@ export function wrongPrice(message: string, chat: string[], rows: PriceRow[]): s
   const colors = [...new Set(rows.map((r) => r.color))];
   const colorsIn = (t: string) => colors.filter((c) => has(t, c));
   const text = String(message || '').toLowerCase().replace(/~[^~\n]*~/g, ' ');
+  // shortcut: 3XL punya harga sendiri yang tidak ada di tabel ini; cek per ukuran kalau ukuran lain ikut punya harga khusus.
+  if (/\b(?:3xl|xxxl)\b/i.test([text, ...chat.slice(-6)].join('\n'))) return null;
   const own = colorsIn(text);
   const earlier = [...chat].reverse().map((l) => colorsIn(l.toLowerCase())).find((c) => c.length) || [];
 
   for (const line of text.split('\n')) {
     if (/\sx\d+\b/.test(line)) continue; // baris rekap: harga x jumlah, dihitung server
-    // shortcut: 3XL punya harga sendiri yang tidak ada di tabel ini; cek per ukuran kalau ukuran lain ikut punya harga khusus.
-    if (/\b3xl\b/.test(line)) continue;
     let from = 0;
     for (const m of line.matchAll(/rp\s?(\d{1,3}(?:\.\d{3})+)/g)) {
       const part = line.slice(from, m.index);

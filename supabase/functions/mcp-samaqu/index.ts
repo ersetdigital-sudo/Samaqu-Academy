@@ -1339,7 +1339,7 @@ function buildServer(): McpServer {
         if (r.luarTabel) {
           baris.push('CATATAN: TB atau BB di luar rentang tabel (TB 160-185, BB 45-120). Ini hanya perkiraan dari sel terdekat; minta admin mengecek, jangan dijanjikan pasti.');
         }
-        if (r.sizes.includes('3XL')) baris.push('CATATAN: 3XL belum tersedia. Sampaikan jujur dan teruskan ke admin.');
+        if (r.sizes.includes('3XL')) baris.push('CATATAN: 3XL hanya ada untuk thobe Superblack kain B-01, lewat Pre-Order 21 hari. Harganya beda dari ukuran lain: ambil dari "KECUALI ukuran 3XL" di hasil cari_produk. Warna atau kain lain belum ada 3XL: sampaikan jujur dan tanya Ka Surya.');
         if (r.sizes.includes('2XL')) baris.push('CATATAN: stok 2XL (di database tertulis XXL) sangat sedikit. Cek cari_produk dulu sebelum menjanjikan.');
         baris.push(
           'Ukuran sama untuk semua series (Imron, Jiharkah, Nahawand, Bayati, Karim, Imalah). Size chart baju (cm, Bahu/Lebar dada/Panjang): ' +

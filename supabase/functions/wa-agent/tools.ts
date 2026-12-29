@@ -35,7 +35,7 @@ function rekeningBaris(): string[] {
 }
 import { readPromoStatus } from './promo-status.ts';
 import { checkPhotoPairing, fotoContohBerwarna } from './media-pairing.ts';
-import { findStockShortages, stockShortageText } from './stock-guard.ts';
+import { findStockShortages, stockShortageText, ukuranTidakDijual } from './stock-guard.ts';
 import { bandingInvoice, gabungCatatan, masihBerlaku, pesananBaruDitutup, SKEMA_PESANAN, type BarisCatatan } from './catatan-pesanan.ts';
 import { labelPermintaan, pesanMenyuruhBayar, pesanPotongTanpaBaju, pesanRekapKurang, pesanTanpaBaju, permintaanTerakhir, potongTanpaBaju, rekapMemuat, rekapMemuatTeks, rekapTerakhirDiChat, tanpaBaju } from './rekap-lengkap.ts';
 import { TOLERANSI_LEBIH_BAYAR } from './nominal-guard.ts';
@@ -973,6 +973,8 @@ export async function executeTool(
           ...item,
           product_name: item?.product_name || [products.get(String(item?.product_id))?.name, products.get(String(item?.product_id))?.series].filter(Boolean).join(' '),
         });
+        const tidakDijual = ukuranTidakDijual(items.map(withName), variantsJson?.items || []);
+        if (tidakDijual) return { isError: true, text: tidakDijual };
         const poItems = new Set<any>();
         const shortages: ReturnType<typeof findStockShortages> = [];
         let bolehPoTapiBelumDitandai = false;

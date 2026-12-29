@@ -41,6 +41,23 @@ export function findStockShortages(items: any[], variantItems: any[]): StockShor
   return out;
 }
 
+/**
+ * Ukuran baju yang tidak dijual di produk itu (mis. Broken White 3XL). Dicek terpisah karena findStockShortages melewati
+ * ukuran yang tidak dikenal, jadi invoice bisa terbit memakai harga ukuran lain. null = aman.
+ */
+export function ukuranTidakDijual(items: any[], variantItems: any[]): string | null {
+  for (const item of items || []) {
+    const size = normSize(item?.size);
+    if (!/^(XS|S|M|L|X{1,3}L|[2-5]XL)$/.test(size)) continue;
+    const semua = new Set(
+      (variantItems || []).filter((v) => norm(v?.product_id) === norm(item?.product_id)).flatMap((v) => Object.keys(v?.stock_efektif || {})),
+    );
+    if (!semua.size || semua.has(size)) continue;
+    return `${item.product_name || item.product_id} tidak punya ukuran ${size}. Ukuran yang dijual: ${[...semua].join(', ')}. Rekap BELUM dibuat. Jangan menjanjikan ukuran itu; kalau customer tetap membutuhkannya, panggil teruskan_admin.`;
+  }
+  return null;
+}
+
 export function stockShortageText(shortages: StockShortage[], opts: { sudahTransfer?: boolean } = {}): string {
   const lines = shortages.map((s) =>
     s.stock <= 0
