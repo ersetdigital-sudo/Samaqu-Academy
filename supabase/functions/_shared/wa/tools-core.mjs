@@ -133,17 +133,15 @@ function mediaKeys(row, seriesDefault) {
 }
 
 function buildMediaMap(rows, pick, seriesDefault) {
+  // Kunci "series|warna|kain": B-01 dan C-01 punya media masing-masing. Entri tanpa kain memakai "series|warna".
   const map = new Map();
-  // Kain dari entri sumber tiap kunci: foto/video entri kain C-01 tidak boleh dipakai produk kain B-01.
-  map.fab = new Map();
   for (const row of rows || []) {
     const value = String(pick(row?.data || {}) || "").trim();
     if (!value) continue;
-    for (const key of mediaKeys(row, seriesDefault)) {
-      if (!map.has(key)) {
-        map.set(key, value);
-        map.fab.set(key, kainNorm(row?.data?.fabric));
-      }
+    const kain = kainNorm(row?.data?.fabric);
+    for (const dasar of mediaKeys(row, seriesDefault)) {
+      const key = kain && !dasar.endsWith("|*") ? `${dasar}|${kain}` : dasar;
+      if (!map.has(key)) map.set(key, value);
     }
   }
   return map;
@@ -170,11 +168,12 @@ export function lookupMedia(map, series, color, kain) {
   const colorKey = mediaKey(color);
   if (colorKey) {
     const key = `${seriesKey}|${colorKey}`;
-    const exact = map.get(key);
-    const fab = map.fab?.get(key);
     const kainProduk = kainNorm(kain);
-    // Kain entri sumber diketahui dan beda dengan kain produk: lewati (lebih baik tanpa foto daripada foto kain lain).
-    if (exact && !(fab && kainProduk && fab !== kainProduk)) return exact;
+    // Media kain lain tidak dipakai: lebih baik tanpa foto daripada foto kain lain.
+    const exact = (kainProduk && map.get(`${key}|${kainProduk}`)) || map.get(key);
+    if (exact) return exact;
+    // Kain produk tidak diketahui: pakai entri pertama untuk warna itu, seperti sebelumnya.
+    if (!kainProduk) for (const [k, value] of map) if (k.startsWith(`${key}|`)) return value;
   }
   return map.get(`${seriesKey}|*`) || "";
 }
