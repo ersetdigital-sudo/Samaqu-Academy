@@ -10,6 +10,7 @@ import { COVER_KOKO, COVER_THOBE, coverForCategory } from './cover-stock.ts';
 import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { rekapTerakhirDiChat } from './rekap-lengkap.ts';
+import { ESTIMASI_PO_POTONG } from './rekap-format.ts';
 import { isPreorderEligible } from '../_shared/wa/tools-core.mjs';
 import { barisPartaiDariItems, catatanPartai, hitungDiskonPartai, type DiskonPartai } from './partai.ts';
 
@@ -43,9 +44,10 @@ export interface ClosingContext {
 }
 
 /** Pesanan PO belum bisa disiapkan/dikirim, jadi konfirmasi pembayarannya beda dari pesanan ready. */
-const BALASAN_PREORDER =
+const balasanPreorder = (potong: boolean) =>
   ' Ini PRE-ORDER: balas customer PERSIS "Alhamdulillah, pembayarannya sudah masuk Ka. Makasih ya sudah belanja di SAMAQU.\n\n' +
-  'Pre-ordernya langsung saya proses, estimasinya 21 hari. Nanti saya kabari di sini kalau sudah dikirim." Jangan panggil teruskan_admin lagi.';
+  `Pre-ordernya langsung saya proses, estimasinya ${potong ? 'sekitar 28 hari sudah termasuk potong panjang' : '21 hari'}. ` +
+  'Nanti saya kabari di sini kalau sudah dikirim." Jangan panggil teruskan_admin lagi.';
 
 type DraftResult = 'saved' | 'duplicate' | 'failed';
 
@@ -431,7 +433,11 @@ export async function runClosing(
       text: `Closing tercatat, draft GAGAL (${draft.error}); admin diminta input manual. Jangan ulangi tool ini.`,
     };
   }
+  const potong =
+    Boolean(String(args.potong_panjang || '').trim()) ||
+    items.some((item: any) => String(item?.product_id || '').trim() === 'jasa-potong-panjang') ||
+    rekapTerakhirDiChat(ctx.chatLines || []).includes(ESTIMASI_PO_POTONG);
   return {
-    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}${ctx.dariAdmin ? '' : ', admin sudah dikabari'}: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}${args.preorder ? BALASAN_PREORDER : ''}`,
+    text: `Closing tercatat, draft masuk Perlu Review${draft.bonus ? ' (dengan bonus cover)' : ''}${ctx.dariAdmin ? '' : ', admin sudah dikabari'}: ${nomor} · ${rupiah(nominal)}.${dobel ? dobelReplyHint(dobel) : ''}${args.preorder ? balasanPreorder(potong) : ''}`,
   };
 }

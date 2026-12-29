@@ -6,11 +6,13 @@ const { runClosing } = await import('../supabase/functions/wa-agent/closing.ts')
 
 const products = [
   { id: 'bw', name: 'Thobe Broken White', series: 'Jiharkah', category: 'Thobe', kain: 'B-01', price: 359000 },
+  { id: 'jasa-potong-panjang', name: 'Jasa Potong Panjang', series: '', category: 'Jasa', price: 35000 },
   { id: 'navy', name: 'Thobe Navy', series: 'Jiharkah', category: 'Thobe', kain: 'B-01', price: 359000 },
 ];
 const variants = [
   { product_id: 'bw', color: 'default', stock_efektif: { M: 0, L: 5 } },
   { product_id: 'navy', color: 'default', stock_efektif: { M: 3, XL: 0 } },
+  { product_id: 'jasa-potong-panjang', color: 'Jasa', service: true, stock: { JASA: 0 }, stock_efektif: { JASA: 0 } },
 ];
 const service = {
   from: () => {
@@ -22,7 +24,7 @@ const service = {
 const PO = 'Ini rinciannya ya Ka:\n\nINVOICE PESANAN PRE-ORDER SAMAQU\n\nTotal: Rp368.000';
 const BIASA = 'Ini rinciannya ya Ka:\n\nINVOICE PESANAN SAMAQU\n\nTotal: Rp368.000';
 const bw = { product_id: 'bw', color: 'default', size: 'M', quantity: 1 };
-async function jalan(items: any[], nominal: number, invoice: string, katalogMati = false) {
+async function jalan(items: any[], nominal: number, invoice: string, katalogMati = false, tambahan: Record<string, unknown> = {}) {
   let draft: any = null; let wa = ''; let panggilProduk = 0;
   const opsFetch = async (path: string, init?: any) => {
     if (path === '/api/ops/products') { panggilProduk += 1; if (katalogMati) throw new Error('mati'); return { items: products }; }
@@ -33,7 +35,7 @@ async function jalan(items: any[], nominal: number, invoice: string, katalogMati
   };
   const hasil = await runClosing({
     nomor: '081200000000', nominal, inbox_id: 'x1', nama: 'Budi', alamat: 'Jl. A 1', kecamatan: 'Dua', kota: 'Tiga', provinsi: 'Empat',
-    kode_pos: '16434', pesanan: 'Thobe M x1 - Rp359.000', kurir: 'J&T EZ', ongkir: 9000, items,
+    kode_pos: '16434', pesanan: 'Thobe M x1 - Rp359.000', kurir: 'J&T EZ', ongkir: 9000, items, ...tambahan,
   }, { dry: false, service, chatLines: [invoice] }, { opsFetch, adminWa: '0800', decideBonus: async () => ({ cover: null, reason: '' }), rupiah: (v) => `Rp${v}` });
   return { hasil, draft, wa };
 }
@@ -47,6 +49,16 @@ assert.equal(lunas.draft.preorder_nominal, 368000);
 assert.match(lunas.draft.preorder_deadline, /^\d{4}-\d\d-\d\d$/);
 assert.equal(lunas.draft.items[0].is_preorder_item, true);
 assert.ok(!('preorder_dp' in lunas.draft));
+
+// Potong panjang menambah 7 hari di luar 21 hari: dari isian, dari barang jasa, atau dari invoice terakhir di chat.
+assert.doesNotMatch(lunas.hasil.text, /28 hari/);
+const PO28 = PO.replace('Total:', 'Estimasi proses: sekitar 28 hari (pre-order 21 hari + potong panjang 7 hari), dihitung dari pembayaran masuk sampai barang dikirim.\n\nTotal:');
+const jasa = { product_id: 'jasa-potong-panjang', color: 'Jasa', size: '', quantity: 1 };
+for (const [items, invoice, tambahan] of [[[bw], PO, { potong_panjang: 'jadi 135 cm' }], [[bw, jasa], PO, {}], [[bw], PO28, {}]] as const) {
+  const r = await jalan([...items], 368000, invoice, false, tambahan);
+  assert.equal(r.hasil.isError, undefined, r.hasil.text);
+  assert.match(r.hasil.text, /estimasinya sekitar 28 hari sudah termasuk potong panjang\. Nanti saya kabari/);
+}
 
 // Model lupa menandai: invoice Pre-Order di chat sudah cukup. Tanpa keduanya, barang kosong tetap ditolak.
 assert.equal((await jalan([bw], 368000, PO)).draft?.is_preorder, true);

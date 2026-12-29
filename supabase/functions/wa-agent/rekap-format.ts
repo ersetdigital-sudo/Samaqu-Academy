@@ -61,6 +61,9 @@ export interface RekapOutput {
   final: boolean;
 }
 
+/** Dibaca juga oleh closing.ts dari invoice terakhir di chat. */
+export const ESTIMASI_PO_POTONG = 'sekitar 28 hari (pre-order 21 hari + potong panjang 7 hari)';
+
 export const rupiah = (value: unknown) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
 
 /** Ongkir yang ditagih untuk satu layanan: setelah promo kalau ada, kalau tarif J&T. */
@@ -152,8 +155,10 @@ export function buildRekap(input: RekapInput): RekapOutput {
   blocks.push(ongkir);
   blocks.push(`Total: ${rupiah(total)}`);
   if (adaPO) {
+    // Potong panjang 7 hari di luar proses Pre-Order 21 hari (keputusan Surya 29 Des 2026).
+    const potong = input.potongPanjang || input.lines.some((line) => /potong panjang/i.test(line.produk || line.label));
     // Invoice Pre-Order: estimasi 21 hari, lunas di awal (tanpa DP, keputusan Surya 28 Des 2026), tidak bisa dibatalkan.
-    blocks.push('Estimasi proses: 21 hari, dihitung dari pembayaran masuk sampai barang dikirim.');
+    blocks.push(`Estimasi proses: ${potong ? ESTIMASI_PO_POTONG : '21 hari'}, dihitung dari pembayaran masuk sampai barang dikirim.`);
     blocks.push(
       [
         'Pembayaran lunas di awal via transfer:',

@@ -190,6 +190,17 @@ await cek('invoice Pre-Order persis format yang disetujui (lunas di awal, estima
     'Pesanan pre-order tidak bisa dibatalkan ya Ka.', 'Kalau sudah transfer, kirim bukti transfernya di sini ya.',
   ].join('\n\n'));
 });
+await cek('Pre-Order + potong panjang: estimasi 28 hari (isian potong_panjang atau barang jasa); tanpa PO tidak ada estimasi', () => {
+  const potongPanjang = { label: 'jadi 135 cm', amount: 35000 };
+  const jasa = { label: 'Jasa Potong Panjang', quantity: 1, amount: 35000, produk: 'Jasa Potong Panjang', unit: 35000 };
+  const dasar = { services: [ez], chosenService: 'EZ', rekening: REKENING };
+  for (const input of [{ ...dasar, lines: [garisPO], potongPanjang }, { ...dasar, lines: [garisPO, jasa] }]) {
+    const t = buildRekap(input).customerText;
+    assert.match(t, /\n\nEstimasi proses: sekitar 28 hari \(pre-order 21 hari \+ potong panjang 7 hari\), dihitung dari pembayaran masuk sampai barang dikirim\.\n\n/);
+    assert.equal(t.match(/Estimasi proses/g)?.length, 1);
+  }
+  assert.doesNotMatch(buildRekap({ ...dasar, lines: [{ ...garisPO, preorder: undefined }], potongPanjang }).customerText, /Estimasi proses|28 hari/);
+});
 await cek('invoice reguler tidak berubah (tanpa kata Pre-Order, tanpa DP)', () => {
   const r = buildRekap({ lines: [{ ...garisPO, preorder: undefined }], services: [ez], chosenService: 'EZ', rekening: REKENING });
   assert.match(r.customerText, /^Ini rinciannya ya Ka:\n\nINVOICE PESANAN SAMAQU\n/);
