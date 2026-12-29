@@ -312,9 +312,11 @@ export function buildProductText({ produkJson, varianJson, cari, kategori, kain,
     // `stock_efektif` produk tidak menghitung stok khusus series, jadi satu warna dijumlahkan dari ukurannya sendiri.
     const total = warna.length === 1 ? warna[0].entries.reduce((n, [, x]) => n + (Number(x) || 0), 0) : p.stock_efektif;
     const po = isPreorderEligible(p);
+    // Ukuran yang harganya beda dari harga produk (mis. 3XL), supaya tidak ditulis memakai harga biasa.
+    const hargaKhusus = [...new Set(variants.flatMap((v) => Object.entries(v.prices || {}).filter(([, n]) => Number(n) > 0 && Number(n) !== Number(p.price)).map(([size, n]) => `${size} ${rupiah(n)}`)))];
     const habisUkuran = [...semuaUkuran].filter((size) => !adaSemua.has(size)).sort((a, b) => sizeRank(a) - sizeRank(b));
     return (
-      `• ${p.name}${p.series ? ` (${p.series})` : ""} — ${p.category || "-"} — kain ${kainProduk || "-"}${KAIN_HINT[kainNorm(kainProduk)] ? ` (${KAIN_HINT[kainNorm(kainProduk)]})` : ""} — ${rupiah(p.price)} — id:${p.id}` +
+      `• ${p.name}${p.series ? ` (${p.series})` : ""} — ${p.category || "-"} — kain ${kainProduk || "-"}${KAIN_HINT[kainNorm(kainProduk)] ? ` (${KAIN_HINT[kainNorm(kainProduk)]})` : ""} — ${rupiah(p.price)}${hargaKhusus.length ? ` (KECUALI ukuran ${hargaKhusus.join(", ")})` : ""} — id:${p.id}` +
       `${Number(p.weight) > 0 ? ` — berat produk ${Number(p.weight)}g` : ""}` +
       `${academyPhoto ? ` — foto: ${academyPhoto}` : ""}` +
       `${academyVideo ? ` — video: ${academyVideo}` : ""}` +

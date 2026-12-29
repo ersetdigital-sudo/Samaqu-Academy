@@ -67,6 +67,8 @@ export function wrongPrice(message: string, chat: string[], rows: PriceRow[]): s
 
   for (const line of text.split('\n')) {
     if (/\sx\d+\b/.test(line)) continue; // baris rekap: harga x jumlah, dihitung server
+    // shortcut: 3XL punya harga sendiri yang tidak ada di tabel ini; cek per ukuran kalau ukuran lain ikut punya harga khusus.
+    if (/\b3xl\b/.test(line)) continue;
     let from = 0;
     for (const m of line.matchAll(/rp\s?(\d{1,3}(?:\.\d{3})+)/g)) {
       const part = line.slice(from, m.index);

@@ -14,4 +14,13 @@ assert.equal(wrongPrice('Nahawand Rp359.000', [], rows), null); // warna tidak j
 assert.equal(wrongPrice('Thobe Deep Maroon Karim (kain B-02) M x2 - Rp828.000', [], rows), null);
 assert.equal(wrongPrice('Deep Maroon Karim total Rp829.000', [], rows), null);
 assert.match(priceTable(rows), /Thobe Deep Maroon: Karim Rp414\.000 kain B-02; Nahawand\/Jiharkah Rp399\.000 kain B-02/);
+assert.equal(wrongPrice('Navy Nahawand size 3XL Rp394.000 Ka', [], rows), null); // 3XL punya harga sendiri
+import { buildProductText } from '../supabase/functions/_shared/wa/tools-core.mjs';
+const daftar = buildProductText({
+  produkJson: { items: [{ id: 'sb', is_published: true, category: 'Thobe', name: 'Thobe Superblack', series: 'Jiharkah', price: 359000, jenis_kain: { name: 'B-01' } }] },
+  varianJson: { items: [{ product_id: 'sb', color: 'default', stock_efektif: { L: 13, '3XL': 0 }, prices: { L: 359000, '3XL': 394000 } }] },
+  cari: 'superblack',
+});
+assert.match(daftar, /Rp359\.000 \(KECUALI ukuran 3XL Rp394\.000\)/);
+assert.match(daftar, /PRE-ORDER: BISA untuk ukuran yang habis \(3XL\)/);
 console.log('harga: semua lulus');
