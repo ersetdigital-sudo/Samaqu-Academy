@@ -8,7 +8,7 @@
 import { kainDariTeks, type Pilihan } from './pilihan-customer.ts';
 
 export interface StokRow {
-  /** true = produk boleh Pre-Order (thobe Superblack/Broken White/Latte/Deep Maroon, bukan C-01). */
+  /** true = produk boleh Pre-Order (thobe Superblack/Broken White/Latte/Deep Maroon/Grey Indigo, bukan C-01). */
   po?: boolean;
   id: string;
   name: string;
@@ -115,7 +115,7 @@ export function cekKlaimStok(pesan: string, rows: StokRow[] | undefined, pilihan
   return { ok: true };
 }
 
-const WARNA_PO = ['Superblack', 'Broken White', 'Latte', 'Deep Maroon'];
+const WARNA_PO = ['Superblack', 'Broken White', 'Latte', 'Deep Maroon', 'Grey Indigo'];
 const PO_TIDAK =
   /pre-?order[^.!?\n]{0,50}\b(?:belum bisa|tidak bisa|nggak bisa|gak bisa|ga bisa|belum dibuka|tidak tersedia|ditutup|belum ada)\b(?!\s+(?:dibatal|diubah|dikembali|ditukar|di-?refund))|\b(?:belum|tidak|nggak|gak|ga)\s+(?:bisa|dibuka|tersedia|ada)\b(?!\s+(?:dibatal|diubah|dikembali|ditukar|di-?refund))[^.!?\n]{0,30}pre-?order/i;
 const SEBUT_PO = /pre-?order|\bPO\b/i;

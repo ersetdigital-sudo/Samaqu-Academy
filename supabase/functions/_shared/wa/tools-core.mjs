@@ -36,7 +36,7 @@ const KAIN_HINT = {
 };
 
 // Thobe warna ini boleh dipesan Pre-Order (21 hari) saat stok ukuran kosong. Kain C-01 belum termasuk.
-export const PO_WARNA = ["superblack", "broken white", "latte", "deep maroon"];
+export const PO_WARNA = ["superblack", "broken white", "latte", "deep maroon", "grey indigo"];
 export function isPreorderEligible(p) {
   if (String(p?.category || "").trim().toLowerCase() !== "thobe") return false;
   if (kainNorm(p?.jenis_kain?.name || p?.kain) === "c01") return false;

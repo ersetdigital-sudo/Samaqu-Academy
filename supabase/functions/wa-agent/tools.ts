@@ -261,7 +261,7 @@ export const WA_TOOLS: MimoToolDefinition[] = [
                 preorder: {
                   type: 'boolean',
                   description:
-                    'true HANYA untuk thobe Superblack/Broken White/Latte/Deep Maroon (kain B-01/B-02) yang ukurannya kosong DAN customer sudah setuju Pre-Order. Server memeriksa stok dan kelayakan PO.',
+                    'true HANYA untuk thobe Superblack/Broken White/Latte/Deep Maroon/Grey Indigo (kain B-01/B-02) yang ukurannya kosong DAN customer sudah setuju Pre-Order. Server memeriksa stok dan kelayakan PO.',
                 },
               },
               required: ['product_id', 'quantity'],

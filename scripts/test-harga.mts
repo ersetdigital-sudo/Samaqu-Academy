@@ -28,4 +28,10 @@ const daftar = buildProductText({
 });
 assert.match(daftar, /Rp359\.000 \(KECUALI ukuran 3XL Rp394\.000\)/);
 assert.match(daftar, /PRE-ORDER: BISA untuk ukuran yang habis \(3XL\)/);
+import { isPreorderEligible } from '../supabase/functions/_shared/wa/tools-core.mjs';
+import { cekPreorder } from '../supabase/functions/wa-agent/stok-guard.ts';
+assert.equal(isPreorderEligible({ category: 'Thobe', name: 'Thobe Grey Indigo', jenis_kain: { name: 'B-01' } }), true);
+assert.equal(isPreorderEligible({ category: 'Kandora', name: 'Kandora Grey Indigo', jenis_kain: { name: 'B-01' } }), false);
+assert.equal(isPreorderEligible({ category: 'Thobe', name: 'Thobe Navy', jenis_kain: { name: 'B-01' } }), false);
+assert.equal(cekPreorder('Grey Indigo belum bisa pre-order Ka.', [], undefined).ok, false);
 console.log('harga: semua lulus');
