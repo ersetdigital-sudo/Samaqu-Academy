@@ -178,7 +178,8 @@ export async function saveDraft(
       ? { shipping_cost_original: Math.round(Number(args.ongkir_asli)) }
       : {}),
     shipping_method: String(args.kurir || '').trim(),
-    discount: partai.diskon,
+    // `diskon` hanya dari kartu Asisten yang disetujui admin (mis. invoice "Free" cover); lihat runClosing.
+    discount: Math.max(partai.diskon, Math.round(Number(args.diskon) || 0)),
     payment_status: 'paid',
     notes: [
       String(args.catatan_dobel || '').trim(),
@@ -420,7 +421,7 @@ export async function runClosing(
     : await ctx.service.from('wa_closings').insert(payload);
   if (write.error) return { isError: true, text: `Gagal catat closing: ${write.error.message}` };
 
-  const draft = await saveDraft({ ...args, nominal }, nomor, proofUrl, deps);
+  const draft = await saveDraft({ ...args, nominal, diskon: ctx.dariAdmin ? args.diskon : 0 }, nomor, proofUrl, deps);
   if (!ctx.dariAdmin || draft.result === 'failed') await notifyAdmin(args, nomor, nominal, proofUrl, draft.result, deps);
   // Tetap diisi walau rekap dilewati: penanda ini mencegah closing yang sama diproses dua kali.
   await ctx.service

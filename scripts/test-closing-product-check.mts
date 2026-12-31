@@ -58,4 +58,17 @@ assert.equal(await rekapTerkirim(false, false), 1);
 assert.equal(await rekapTerkirim(true, false), 0);
 assert.equal(await rekapTerkirim(true, true), 1);
 
+// diskon dari kartu Asisten (invoice "Free" cover) masuk draft; kiriman model bot diabaikan
+const diskonDraft = async (dariAdmin: boolean) => {
+  let payload: any;
+  const opsFetch = async (path: string, init?: any) => {
+    if (path === '/api/ops/perlu-review') payload = JSON.parse(init.body).payload;
+    return path === '/api/ops/products' ? katalog() : {};
+  };
+  await runClosing({ ...args, diskon: 35000, items: [{ ...args.items[0], product_id: 'thobe-deep-maroon-nahawand' }] }, { dry: false, service, dariAdmin }, { ...deps(katalog), opsFetch });
+  return payload.discount;
+};
+assert.equal(await diskonDraft(true), 35000);
+assert.equal(await diskonDraft(false), 0);
+
 console.log('closing product check: semua lulus');
