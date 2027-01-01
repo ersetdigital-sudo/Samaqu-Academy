@@ -15,7 +15,7 @@ import {
   formatAcademyProductDetail,
 } from '../_shared/wa/tools-core.mjs';
 import { beratTerberat, hitungBeratPaket, totalOngkir } from '../_shared/wa/berat-paket.mjs';
-import { readPromoStatus } from '../wa-agent/promo-status.ts';
+import { barisPromoOngkir, readPromoStatus } from '../wa-agent/promo-status.ts';
 import { nomorWa, susunRiwayat } from './riwayat-chat.ts';
 import { AKSI_DRAF, AKSI_KONTAK, alasanTutup, drafAktif, jalurLead, susunDaftar } from './follow-up.ts';
 
@@ -1306,7 +1306,7 @@ function buildServer(): McpServer {
       description:
         'Cek apakah nomor WhatsApp ini customer BARU atau LAMA dari riwayat pesanan (Lunas, Dikirim, Selesai dihitung; ' +
         'Belum Bayar dan Dibatalkan tidak). Status lead TIDAK dipakai. Juga memutuskan kelayakan promo free cover + hanger ' +
-        '(saklar promo aktif, customer baru, DAN stok cover ada). Untuk customer LAMA juga memberi alamat dan barang pesanan terakhir. ' +
+        '(saklar promo aktif, customer baru, DAN stok cover ada), dan menyebut promo ongkir yang sedang berlaku. Untuk customer LAMA juga memberi alamat dan barang pesanan terakhir. ' +
         'Pakai sebelum menawarkan promo, cross-selling cover, atau membuat draft pesanan. HANYA MEMBACA. ' +
         'Bisa dicari lewat NAMA kalau nomornya belum ada (mis. admin menulis "cek Sadam"): langsung panggil dengan `nama`, jangan minta admin mencari nomor dulu.',
       inputSchema: {
@@ -1361,6 +1361,7 @@ function buildServer(): McpServer {
 
         // Saklar yang sama dengan bot WA (menu Promo). Tidak terbaca = jangan menjanjikan.
         const promo = await readPromoStatus(opsFetch);
+        lines.push(barisPromoOngkir(promo));
         if (!promo?.fchBot) {
           lines.push(
             promo

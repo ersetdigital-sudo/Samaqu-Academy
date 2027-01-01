@@ -144,6 +144,16 @@ test('bonus cover bot: ON = blok lama persis (parameter bawaan), OFF = bonus dil
   assert.match(mati, /Jangan menawarkan/);
 });
 
+test('barisPromoOngkir: hanya menyebut wilayah yang promonya berlaku', () => {
+  const s = { today: '2027-01-01', ongkirJabodetabek: false, ongkirLuar: true, ongkirLuarPersen: 40, ongkirJaboMax: 20000, ongkirLuarMax: 40000, fchBot: false };
+  const luar = promo.barisPromoOngkir(s);
+  assert.match(luar, /luar Jabodetabek dipotong 40%, maksimal Rp40\.000/);
+  assert.doesNotMatch(luar, /gratis ongkir/);
+  assert.match(promo.barisPromoOngkir({ ...s, ongkirJabodetabek: true }), /gratis ongkir sampai Rp20\.000; luar/);
+  assert.match(promo.barisPromoOngkir({ ...s, ongkirLuar: false }), /TIDAK ADA/);
+  assert.match(promo.barisPromoOngkir(null), /TIDAK TERBACA/);
+});
+
 test('readPromoStatus: gagal = null (perilaku lama), field kosong = bonus tetap nyala', async () => {
   assert.equal(await promo.readPromoStatus(async () => { throw new Error('x'); }), null);
   const s = await promo.readPromoStatus(async () => ({ today: '2026-11-26', ongkirJabodetabek: false, ongkirLuar: false }));

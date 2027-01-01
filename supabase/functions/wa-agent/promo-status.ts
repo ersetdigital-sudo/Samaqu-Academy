@@ -39,6 +39,21 @@ export async function readPromoStatus(fetcher: (path: string) => Promise<any>): 
   }
 }
 
+/** Satu baris promo ongkir untuk `cek_pelanggan` (MCP), supaya bisa disebut sebelum `cek_ongkir`. */
+export function barisPromoOngkir(status: PromoStatus | null): string {
+  if (!status) return 'PROMO ongkir: status TIDAK TERBACA. Jangan menyebut promo ongkir sebelum hasil cek_ongkir menyebutnya.';
+  const rp = (n: number) => 'Rp' + n.toLocaleString('id-ID');
+  const berlaku = [
+    status.ongkirJabodetabek ? `Jabodetabek gratis ongkir sampai ${rp(status.ongkirJaboMax)}` : '',
+    status.ongkirLuar ? `luar Jabodetabek dipotong ${status.ongkirLuarPersen}%, maksimal ${rp(status.ongkirLuarMax)}` : '',
+  ].filter(Boolean);
+  if (!berlaku.length) return 'PROMO ongkir: TIDAK ADA yang berlaku hari ini. Jangan menyebutnya.';
+  return (
+    `PROMO ongkir BERLAKU hari ini: ${berlaku.join('; ')}. Wilayah lain tidak ada promo. ` +
+    'Boleh disebut saat menanyakan kecamatan dan kota (bukan di balasan pertama). Angka ongkir dan total tetap dari cek_ongkir.'
+  );
+}
+
 /** Teks blok STATUS PROMO. `null` (tidak terbaca) diperlakukan sama dengan "tidak ada promo ongkir, bonus cover berlaku". */
 export function promoStatusContext(status: PromoStatus | null): string {
   const jabo = status?.ongkirJabodetabek === true;
