@@ -138,6 +138,29 @@ export async function opsFetch(pathname: string, init: RequestInit = {}, retry =
   return body;
 }
 
+/**
+ * Ongkir kosong paling sering karena "kecamatan" dari customer sebenarnya kelurahan (kasus 1 Jan 2027: "kec Mataram Timur").
+ * Model diberi daftar kecamatan yang benar supaya mencoba lagi, bukan langsung mengoper ke admin.
+ */
+async function alasanOngkirKosong(status: number, kota: string, kecamatan: string): Promise<string> {
+  if (status >= 500) {
+    return 'Server ongkir sedang gangguan, alamatnya belum tentu salah. Panggil alat ini sekali lagi; kalau masih gagal baru teruskan_admin. Jangan bilang alamatnya tidak terjangkau.';
+  }
+  const json = await opsFetch(`/api/ops/wilayah?city=${encodeURIComponent(kota)}`).catch(() => null);
+  const daftar: string[] = Array.isArray(json?.districts) ? json.districts : [];
+  if (daftar.some((d) => d.toLowerCase() === kecamatan.trim().toLowerCase())) {
+    return `Kecamatan ${kecamatan} benar, tapi J&T tidak punya layanan ke sana. Teruskan ke admin, jangan kirim rekap.`;
+  }
+  if (!daftar.length) {
+    return `Kota "${kota}" tidak dikenal. Coba nama kota/kabupaten lain yang sesuai alamat customer, atau tanya customer kota dan kecamatannya. Jangan teruskan ke admin dulu.`;
+  }
+  return (
+    `"${kecamatan}" bukan kecamatan di ${kota} (bisa jadi kelurahan atau beda ejaan). Kecamatan yang benar: ${daftar.join(', ')}. ` +
+    'Kalau jelas cocok dengan salah satunya, panggil alat ini lagi SEKARANG dengan kecamatan itu, dan pakai nama yang sama di catat_closing. ' +
+    'Kalau tidak yakin, tanya customer kecamatannya. JANGAN teruskan ke admin dan JANGAN bilang ongkirnya belum ada.'
+  );
+}
+
 /* ─────────────────────────── format ─────────────────────────── */
 
 const rupiah = (value: unknown) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
@@ -922,10 +945,10 @@ export async function executeTool(
           body,
         });
         const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          return { isError: true, text: `Gagal cek ongkir: ${json?.error || `HTTP ${res.status}`}.` };
-        }
         const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length && json?.configured !== false) {
+          return { isError: true, text: await alasanOngkirKosong(res.status, String(args.kota || ''), String(args.kecamatan || '')) };
+        }
         ctx.ongkirTerakhir = paket ? totalOngkir(paket, rows) : null;
         const catatan = paket
           ? `Barang yang dihitung (berat dari database): ${(paket.rincian || []).join('; ')}. Kalau ada yang tidak jadi dibeli customer, hitung ulang tanpa barang itu.` +
@@ -1082,7 +1105,7 @@ export async function executeTool(
           }),
         );
         if (!services.length) {
-          return { text: 'Ongkir J&T: tidak ada layanan untuk alamat ini. Oper ke admin, jangan kirim rekap.' };
+          return { isError: true, text: await alasanOngkirKosong(ongkirRes.status, String(args.kota || ''), String(args.kecamatan || '')) };
         }
 
         // Bonus diputuskan di sini, bukan oleh model: perlu stok cover > 0 DAN customer baru.
