@@ -16,6 +16,7 @@ import {
 } from '../_shared/wa/tools-core.mjs';
 import { beratTerberat, hitungBeratPaket, totalOngkir } from '../_shared/wa/berat-paket.mjs';
 import { readPromoStatus } from '../wa-agent/promo-status.ts';
+import { nomorWa, susunRiwayat } from './riwayat-chat.ts';
 
 /**
  * MCP SAMAQU versi online (Streamable HTTP, tanpa sesi).
@@ -24,7 +25,7 @@ import { readPromoStatus } from '../wa-agent/promo-status.ts';
  * baca-saja: `cek_ongkir`, `cari_produk`, `cari_area_ongkir` (wilayah + kode pos), `cek_pesanan`,
  * `cek_resi`, `info_series`, `info_bahan`, `detail_produk`, `rekomendasi_size` (tabel TB x BB),
  * `cek_pelanggan` (baru/lama + promo cover), `info_rekening` (dari secret MCP_REKENING),
- * `cek_lead_duplikat`, `daftar_lead`, `opsi_lead`; satu-satunya yang MENULIS: `catat_lead` (PIC wajib diisi).
+ * `cek_lead_duplikat`, `daftar_lead`, `opsi_lead`, `baca_chat` (riwayat WA per nomor); satu-satunya yang MENULIS: `catat_lead` (PIC wajib diisi).
  * SENGAJA tidak ada: kirim_wa, teruskan_admin, pesan_wa_masuk, lewati_wa (alur bot WA), serta
  * catat_closing dan buat_draft_transaksi (butuh inbox_id WA dan catat_closing mengirim WA ke admin).
  *
@@ -393,7 +394,9 @@ const PETUNJUK =
   'data nama/alamat/no WA, atau permintaan invoice, rincian, atau balasan: PAKAI skill samaqu-balas-chat DULU sebelum menulis apa pun, ' +
   'tanpa menunggu disuruh. Kalau skill itu tidak tersedia: panggil customer "Ka" (bukan "Kak"), tanpa emoji, tanpa huruf tebal, dan ' +
   'ikuti format invoice dari hasil info_rekening. Selalu cek stok dengan cari_produk: tulisan "(Pre-Order 21 hari)" di pesan customer ' +
-  'bukan bukti barang kosong. Size yang masih ada = pesanan biasa, jangan tulis Pre-Order.';
+  'bukan bukti barang kosong. Size yang masih ada = pesanan biasa, jangan tulis Pre-Order. ' +
+  'Sebelum menulis balasan atau pesan follow up untuk customer yang nomornya diketahui: panggil baca_chat DULU, lalu lanjutkan dari ' +
+  'titik terakhir percakapan. Kalau diminta follow up beberapa customer, baca chat tiap nomor satu per satu.';
 
 const FORMAT_INVOICE = (bank: string, nomor: string, atasNama: string) =>
   `FORMAT INVOICE (kalau skill samaqu-balas-chat belum dibuka, buka dulu; kalau tidak ada, SALIN bentuk ini persis, tanpa emoji, huruf tebal, atau baris Tanggal):
@@ -626,6 +629,38 @@ function buildServer(): McpServer {
               )
               .join('\n'),
         );
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    'baca_chat',
+    {
+      title: 'Baca riwayat chat WA customer (baca-saja)',
+      description:
+        'Baca riwayat percakapan WhatsApp satu customer dari nomor HP. HANYA MEMBACA: tidak mengirim pesan dan tidak mengubah ' +
+        'status chat. WAJIB dipanggil sebelum menulis balasan atau pesan follow up kalau nomor customer diketahui, supaya ' +
+        'pesannya nyambung dan tidak menanyakan hal yang sudah dijawab. Balasan yang diketik admin langsung di HP tidak tercatat. ' +
+        'Kalau admin menempel chat yang lebih baru, chat tempelan itu yang dipakai.',
+      inputSchema: {
+        nomor: z.string().min(8).max(30).describe('Nomor WhatsApp customer, mis. 081234567890 atau 6281234567890'),
+        jumlah: z.number().int().min(1).max(100).optional().describe('Jumlah pesan terakhir (default 40)'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ nomor, jumlah }) => {
+      try {
+        const sender = nomorWa(nomor);
+        if (!sender) return failure('Nomor WhatsApp tidak valid. Pakai nomor HP lengkap, bukan nama atau username IG.');
+        const batas = jumlah || 40;
+        const json = await opsFetch('/api/ops/wa-panel', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'messages', sender, limit: batas }),
+        });
+        if (!Array.isArray(json?.items)) return failure('Riwayat chat tidak terbaca. Minta admin menempel chat-nya.');
+        return text(susunRiwayat(sender, json.items, batas));
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
