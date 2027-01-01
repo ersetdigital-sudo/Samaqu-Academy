@@ -17,6 +17,7 @@ import {
 import { beratTerberat, hitungBeratPaket, totalOngkir } from '../_shared/wa/berat-paket.mjs';
 import { readPromoStatus } from '../wa-agent/promo-status.ts';
 import { nomorWa, susunRiwayat } from './riwayat-chat.ts';
+import { AKSI_DRAF, AKSI_KONTAK, alasanTutup, drafAktif, jalurLead, susunDaftar } from './follow-up.ts';
 
 /**
  * MCP SAMAQU versi online (Streamable HTTP, tanpa sesi).
@@ -25,7 +26,8 @@ import { nomorWa, susunRiwayat } from './riwayat-chat.ts';
  * baca-saja: `cek_ongkir`, `cari_produk`, `cari_area_ongkir` (wilayah + kode pos), `cek_pesanan`,
  * `cek_resi`, `info_series`, `info_bahan`, `detail_produk`, `rekomendasi_size` (tabel TB x BB),
  * `cek_pelanggan` (baru/lama + promo cover), `info_rekening` (dari secret MCP_REKENING),
- * `cek_lead_duplikat`, `daftar_lead`, `opsi_lead`, `baca_chat` (riwayat WA per nomor); satu-satunya yang MENULIS: `catat_lead` (PIC wajib diisi).
+ * `cek_lead_duplikat`, `daftar_lead`, `opsi_lead`, `baca_chat` (riwayat WA per nomor), `daftar_follow_up`; yang MENULIS: `catat_lead` (PIC wajib diisi) dan
+ * `simpan_draf_follow_up` (teks draf di kartu follow-up, tidak mengirim WA).
  * SENGAJA tidak ada: kirim_wa, teruskan_admin, pesan_wa_masuk, lewati_wa (alur bot WA), serta
  * catat_closing dan buat_draft_transaksi (butuh inbox_id WA dan catat_closing mengirim WA ke admin).
  *
@@ -213,6 +215,13 @@ async function findLeadsByKontak(kontak: string): Promise<any[]> {
   return ((json?.items || []) as any[]).filter((l) => normalizeKontak(l.kontak) === target);
 }
 
+/** Aktivitas lead (terbaru dulu) dari riwayat Follow-up, termasuk jalur Agent. */
+async function aktivitasLead(aksi: string[], search = ''): Promise<any[]> {
+  const qs = new URLSearchParams({ view: 'history', agent: '1', limit: '500', actions: aksi.join(',') });
+  if (search) qs.set('search', search);
+  return ((await opsFetch(`/api/ops/followups?${qs}`))?.items || []) as any[];
+}
+
 /* ─────────────────────────── helper pesanan, produk, wilayah ─────────────────────────── */
 
 /** Nomor HP tanpa awalan negara/0, supaya 08xx = 628xx = 8xx. */
@@ -396,7 +405,8 @@ const PETUNJUK =
   'ikuti format invoice dari hasil info_rekening. Selalu cek stok dengan cari_produk: tulisan "(Pre-Order 21 hari)" di pesan customer ' +
   'bukan bukti barang kosong. Size yang masih ada = pesanan biasa, jangan tulis Pre-Order. ' +
   'Sebelum menulis balasan atau pesan follow up untuk customer yang nomornya diketahui: panggil baca_chat DULU, lalu lanjutkan dari ' +
-  'titik terakhir percakapan. Kalau diminta follow up beberapa customer, baca chat tiap nomor satu per satu.';
+  'titik terakhir percakapan. Kalau diminta follow up: pakai skill samaqu-follow-up, ambil daftarnya dengan daftar_follow_up, baca chat tiap ' +
+  'nomor satu per satu, lalu simpan drafnya dengan simpan_draf_follow_up. Tidak ada tool yang mengirim WA; admin yang mengirim.';
 
 const FORMAT_INVOICE = (bank: string, nomor: string, atasNama: string) =>
   `FORMAT INVOICE (kalau skill samaqu-balas-chat belum dibuka, buka dulu; kalau tidak ada, SALIN bentuk ini persis, tanpa emoji, huruf tebal, atau baris Tanggal):
@@ -661,6 +671,96 @@ function buildServer(): McpServer {
         });
         if (!Array.isArray(json?.items)) return failure('Riwayat chat tidak terbaca. Minta admin menempel chat-nya.');
         return text(susunRiwayat(sender, json.items, batas));
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    'daftar_follow_up',
+    {
+      title: 'Daftar customer yang perlu di-follow-up (baca-saja)',
+      description:
+        'Ambil customer yang jadwal follow-up-nya hari ini atau terlambat dari DUA tempat di panel admin: Follow-up admin dan ' +
+        'Follow-up Agent (AI Performance). PAKAI saat admin bilang "follow up" tanpa menyebut nomor. Yang sudah beli, menolak, ' +
+        'sudah punya draf, atau sudah cukup di-follow-up tidak ditampilkan. Sesudah ini WAJIB baca_chat per nomor sebelum menulis draf.',
+      inputSchema: {
+        jalur: z.enum(['semua', 'admin', 'agent']).optional().describe('Default semua'),
+        jumlah: z.number().int().min(1).max(50).optional().describe('Jumlah customer (default 10)'),
+        termasuk_lama: z.boolean().optional().describe('true = ikutkan yang lewat jadwal lebih dari 8 hari. Hanya kalau admin meminta'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ jalur, jumlah, termasuk_lama }) => {
+      try {
+        // Bukan dari /ai-performance/followup: daftar itu memotong 200 lead terlambat dari yang PALING LAMA, jadi yang segar hilang.
+        // shortcut: hanya lead 31 hari terakhir, perpanjang kalau lead yang ditunda berbulan-bulan perlu ikut.
+        const p = wibParts(new Date(Date.now() - 31 * 86_400_000));
+        const [leadJson, kontak, draf] = await Promise.all([
+          opsFetch(`/api/ops/leads?limit=2000&options=0&start=${p.y}-${pad(p.m)}-${pad(p.d)}`),
+          aktivitasLead(AKSI_KONTAK),
+          aktivitasLead(AKSI_DRAF),
+        ]);
+        return text(
+          susunDaftar(leadJson?.items || [], kontak, draf, {
+            jalur: jalur || 'semua',
+            jumlah: jumlah || 10,
+            termasukLama: termasuk_lama === true,
+          }),
+        );
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
+
+  server.registerTool(
+    'simpan_draf_follow_up',
+    {
+      title: 'Simpan draf follow up ke panel (tidak mengirim WA)',
+      description:
+        'Simpan teks draf follow up ke kartu customer di panel admin (Follow-up admin atau AI Performance, otomatis sesuai jalurnya). ' +
+        'TIDAK mengirim pesan; admin yang mengecek dan mengirim. Pakai hanya saat admin meminta follow up, dan hanya sesudah baca_chat ' +
+        'untuk nomor ini. Kalau kartunya sudah berisi draf, draf lama TIDAK ditimpa: tunjukkan ke admin dan tanya dulu.',
+      inputSchema: {
+        nomor: z.string().min(8).max(30).describe('Nomor WhatsApp customer'),
+        draf: z.string().min(10).max(1500).describe('Teks pesan persis seperti yang akan dikirim, tanpa tanda kutip atau catatan'),
+        ganti: z.boolean().optional().describe('true = ganti draf yang sudah ada. Hanya sesudah admin setuju drafnya diganti'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ nomor, draf, ganti }) => {
+      try {
+        const sender = nomorWa(nomor);
+        if (!sender) return failure('Nomor WhatsApp tidak valid.');
+        const isi = draf.trim();
+        if (isi.length < 10) return failure('Draf kosong atau terlalu pendek.');
+        const leads = await findLeadsByKontak(sender);
+        if (!leads.length) return failure(`Tidak ada lead dengan nomor ${sender}. Draf TIDAK disimpan.`);
+        const tutup = leads.map(alasanTutup);
+        const menolak = tutup.find((a) => a === 'minta tidak dihubungi lagi');
+        const lead = leads.find((_, i) => !tutup[i]);
+        if (menolak || !lead) return failure(`Draf TIDAK disimpan: customer ini ${menolak || tutup[0]}.`);
+
+        const cari = normalizeKontak(sender);
+        const lama = drafAktif(lead, await aktivitasLead(AKSI_DRAF, cari));
+        if (lama && lama !== isi && !ganti) {
+          return failure(`Kartu ini sudah berisi draf, jadi TIDAK ditimpa. Tanya admin mau diganti atau tidak. Draf yang ada:\n${lama}`);
+        }
+        if (lama !== isi) {
+          await opsFetch('/api/ops/followups', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'save_draft', leadId: lead.id, text: isi }),
+          });
+          if (drafAktif(lead, await aktivitasLead(AKSI_DRAF, cari)) !== isi) {
+            return failure('Draf sudah dikirim ke panel tapi tidak terbaca ulang. Minta admin mengecek kartunya.');
+          }
+        }
+        return text(
+          `Draf tersimpan di kartu ${sender} (${jalurLead(lead) === 'Agent' ? 'AI Performance, tab Follow-up Agent' : 'menu Follow-up admin'}). ` +
+            'BELUM dikirim. Kalau kartunya tidak kelihatan di daftar, cari nomornya di kotak pencarian.',
+        );
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
