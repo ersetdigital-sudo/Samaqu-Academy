@@ -10,6 +10,7 @@ import {
   customerTextFrom,
   findUngroundedClosingData,
   lengkapiKodePos,
+  perluTanyaKelurahan,
   ungroundedMessage,
 } from '../supabase/functions/wa-agent/closing-guard.ts';
 
@@ -90,7 +91,8 @@ test('10b. pesan galat melarang "sudah diterima" dan memberi kalimat contoh sesu
 // ── kode pos dicari dari kelurahan (13 Des 2026) ──
 const RIKA = 'Rika Nur Listina\nMulyoharjo, Jepara. kode pos ngga tau';
 const ARGS = { nama: 'Rika', kode_pos: 'tidak tahu', kelurahan: 'Desa Mulyoharjo', kecamatan: 'Jepara', kota: 'Jepara' };
-const satu = async () => ['59431'];
+// Kecamatan berkode banyak (kelurahan kosong => dua kode), kelurahan berkode satu.
+const satu = async (_c: string, _d: string, v: string) => (v ? ['59431'] : ['59431', '59432']);
 test('K1. tidak tahu kode pos + kelurahan ditulis customer => dicarikan dan lolos pagar', async () => {
   const r = await lengkapiKodePos(ARGS, RIKA, false, satu);
   assert.equal(r?.kodePos, '59431');
@@ -119,11 +121,37 @@ test('K6. alamat "desa Keling, kecamatan kepung" tanpa kelurahan di argumen => k
   assert.equal(r?.kodePos, '64293');
   assert.equal(r?.perluKonfirmasi, true);
   // Sesudah bot menanyakan kodenya di chat, dianggap terkonfirmasi.
-  const r2 = await lengkapiKodePos(args, teks, false, async () => ['64293'], `${teks}\nKode posnya 64293 ya Ka, sudah benar?`);
+  const r2 = await lengkapiKodePos(args, teks, false, async (_c, _d, v) => (v ? ['64293'] : []), `${teks}\nKode posnya 64293 ya Ka, sudah benar?`);
   assert.equal(r2?.perluKonfirmasi, false);
   // Customer bilang tidak tahu: tidak perlu konfirmasi ulang.
-  const r3 = await lengkapiKodePos(args, `${teks}\nkode pos ngga tau`, false, async () => ['64293'], '');
+  const r3 = await lengkapiKodePos(args, `${teks}\nkode pos ngga tau`, false, async (_c, _d, v) => (v ? ['64293'] : []), '');
   assert.equal(r3?.perluKonfirmasi, false);
+});
+
+// Kejadian 2 Jan 2027: customer hanya menulis nama perumahan, model mengisi kelurahan dengan nama kecamatan.
+const YUSUF = 'Perum villa mutiara 1 blok A4 no 34 Cikarang Selatan\nAbu Yusuf';
+const ARGS_YUSUF = { nama: 'Abu Yusuf', kode_pos: 'tidak tahu', kelurahan: 'Cikarang Selatan', kecamatan: 'Cikarang Selatan', kota: 'Kabupaten Bekasi' };
+test('K7. kecamatan berkode tunggal => langsung dipakai tanpa bertanya', async () => {
+  const r = await lengkapiKodePos(ARGS_YUSUF, YUSUF, false, async (_c, _d, v) => (v ? [] : ['17530']), YUSUF);
+  assert.deepEqual([r?.kodePos, r?.perluKonfirmasi, r?.sumber], ['17530', false, 'kecamatan']);
+  assert.deepEqual(findUngroundedClosingData({ ...ARGS_YUSUF, kode_pos: r!.kodePos }, r!.customerText), []);
+});
+test('K8. kecamatan karangan model, atau customer menulis kode sendiri => tidak ditimpa', async () => {
+  const tunggal = async (_c: string, _d: string, v: string) => (v ? [] : ['17530']);
+  assert.equal(await lengkapiKodePos({ ...ARGS_YUSUF, kecamatan: 'Cibitung' }, YUSUF, false, tunggal, YUSUF), null);
+  assert.equal(await lengkapiKodePos(ARGS_YUSUF, `${YUSUF} 17550`, false, tunggal, YUSUF), null);
+});
+test('K9. kecamatan berkode banyak => tanya kelurahan sekali, jawabannya dipakai tanpa konfirmasi lagi', async () => {
+  const cari = async (_c: string, _d: string, v: string) => (v === 'Ciantra' ? ['17531'] : v ? [] : ['17530', '17531']);
+  assert.equal(await lengkapiKodePos(ARGS_YUSUF, YUSUF, false, cari, YUSUF), null);
+  assert.equal(perluTanyaKelurahan(YUSUF, YUSUF), true);
+  const msg = ungroundedMessage(['kode pos belum ada di tulisan customer'], true);
+  assert.match(msg, /kelurahan atau desa apa/);
+  assert.doesNotMatch(msg, /kode posnya berapa/);
+  const chat = `${YUSUF}\nKa, alamatnya masuk kelurahan atau desa apa ya?\nCiantra`;
+  const r = await lengkapiKodePos({ ...ARGS_YUSUF, kelurahan: 'Ciantra' }, `${YUSUF}\nCiantra`, false, cari, chat);
+  assert.deepEqual([r?.kodePos, r?.perluKonfirmasi], ['17531', false]);
+  assert.equal(perluTanyaKelurahan(`${YUSUF}\nga tau`, chat), false);
 });
 
 // ── fail-open ──

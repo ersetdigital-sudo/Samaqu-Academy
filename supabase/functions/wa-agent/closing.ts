@@ -7,7 +7,7 @@ import {
   POTONG_PANJANG_LABEL,
 } from '../_shared/wa/closing-core.mjs';
 import { COVER_KOKO, COVER_THOBE, coverForCategory } from './cover-stock.ts';
-import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, ungroundedMessage } from './closing-guard.ts';
+import { catatanDobel, dobelReplyHint, findRecentSameOrder, findUngroundedClosingData, lengkapiKodePos, perluTanyaKelurahan, ungroundedMessage } from './closing-guard.ts';
 import { catatanLebihBayar, cekNominalBayar, totalRekapTerakhir } from './nominal-guard.ts';
 import { rekapTerakhirDiChat } from './rekap-lengkap.ts';
 import { ESTIMASI_PO_POTONG } from './rekap-format.ts';
@@ -314,12 +314,14 @@ export async function runClosing(
     };
   }
   if (dicari) {
-    const catatan = `Kode pos ${dicari.kodePos} hasil cari dari kelurahan (bukan dari customer), mohon dicek`;
+    const catatan = `Kode pos ${dicari.kodePos} hasil cari dari ${dicari.sumber} (bukan dari customer), mohon dicek`;
     teksCustomer = dicari.customerText;
     args = { ...args, kode_pos: dicari.kodePos, pesanan: `${catatan}\n${String(args.pesanan || '').trim()}`, catatan_kodepos: catatan };
   }
   const ungrounded = findUngroundedClosingData(args, teksCustomer, adaGambarLain);
-  if (ungrounded.length) return { isError: true, text: ungroundedMessage(ungrounded) };
+  if (ungrounded.length) {
+    return { isError: true, text: ungroundedMessage(ungrounded, perluTanyaKelurahan(teksCustomer, (ctx.chatLines || []).join('\n'))) };
+  }
   const nomor = normalizePhone(args.nomor);
   const transfer = Math.round(Number(args.nominal) || 0);
   const inboxId = String(args.inbox_id || '').trim();

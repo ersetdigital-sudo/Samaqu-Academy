@@ -147,9 +147,16 @@ export function iyaSesudahPenutup(item: {
   return !balasan.includes('?') && UCAPAN_PENUTUP.test(balasan);
 }
 
+/** Kami sudah pernah menanyakan kelurahan/desa di chat ini. */
+const SUDAH_TANYA_KELURAHAN = /\b(?:kelurahan|desa)\b[^\n?]{0,40}\?/i;
+
+/** Alamat tanpa kelurahan: lebih mudah dijawab customer daripada kode pos. Cukup ditanya sekali. */
+export const perluTanyaKelurahan = (customerText: string, semuaChat: string): boolean =>
+  !/\b(?:desa|kelurahan|kel|ds)\b/i.test(customerText) && !SUDAH_TANYA_KELURAHAN.test(semuaChat);
+
 /**
- * Customer tidak tahu kode posnya: cari dari kelurahan (13 Des 2026). null = biarkan pagar bekerja seperti biasa.
- * Syarat: kelurahan memang ditulis customer DAN hasil carinya tepat SATU kode pos.
+ * Customer tidak menulis kode pos: cari dari kecamatan, lalu kelurahan. null = biarkan pagar bekerja seperti biasa.
+ * Syarat: wilayahnya memang tertulis di chat DAN hasil carinya tepat SATU kode pos.
  */
 export async function lengkapiKodePos(
   args: Record<string, any>,
@@ -158,10 +165,23 @@ export async function lengkapiKodePos(
   cari: (city: string, district: string, village: string) => Promise<unknown>,
   /** Seluruh isi chat (customer + kami). Dipakai untuk tahu apakah kode hasil cari sudah ditanyakan ke customer. */
   semuaChat = '',
-): Promise<{ kodePos: string; customerText: string; perluKonfirmasi: boolean } | null> {
+): Promise<{ kodePos: string; customerText: string; perluKonfirmasi: boolean; sumber: 'kecamatan' | 'kelurahan' } | null> {
   const text = String(customerText || '');
   const model = String(args?.kode_pos ?? '').trim();
   if (/^\d{5}$/.test(model) && (adaGambarLain || !text.trim() || new RegExp(`(?<!\\d)${model}(?!\\d)`).test(text))) return null;
+
+  // Satu kecamatan satu kode pos (81% kecamatan): pasti benar apa pun kelurahannya, jadi customer tidak perlu ditanya.
+  // Kalau customer menulis angka 5 digit sendiri, jangan ditimpa.
+  const kecamatan = String(args?.kecamatan ?? '').trim();
+  const kataKecamatan = normalisasi(kecamatan.replace(/^(kecamatan|kec\.?)\s+/i, '')).replace(/\//g, ' ').split(' ').filter(Boolean);
+  const kecamatanTertulis = !text.trim() || new RegExp(`\\b${kataKecamatan.join('\\s*')}\\b`).test(normalisasi(`${text}\n${semuaChat}`));
+  if (kataKecamatan.length && kecamatanTertulis && !/(?<!\d)\d{5}(?!\d)/.test(text)) {
+    const hasil = await cari(String(args.kota || ''), kecamatan, '').catch(() => null);
+    if (Array.isArray(hasil) && hasil.length === 1 && /^\d{5}$/.test(String(hasil[0]))) {
+      const kodePos = String(hasil[0]);
+      return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text, perluKonfirmasi: false, sumber: 'kecamatan' };
+    }
+  }
 
   // Model sering lupa mengisi kelurahan: ambil dari tulisan alamat customer ("desa Keling, kecamatan ...").
   const dariTeks = text.match(/\b(?:desa|kelurahan|kel|ds)\.?\s*:?\s*([a-z0-9' ]+?)(?=\s*(?:[,\n;]|\bkec\b|\bkecamatan\b|\brt\b|\brw\b|$))/i)?.[1]?.trim() || '';
@@ -177,22 +197,22 @@ export async function lengkapiKodePos(
     const kodePos = String(hasil[0]);
     // Teks kosong tetap kosong (fail-open); selain itu kode hasil cari dianggap sah oleh pagar.
     // Customer tidak bilang "tidak tahu" dan kode ini belum pernah kami tanyakan: bot wajib bertanya dulu.
-    const tidakTahu = /\b(?:ngga|nggak|gak|ga|tidak|nda|belum)\s*(?:tau|tahu|ingat|hafal)\b/i.test(text);
-    const perluKonfirmasi = text.trim() !== '' && !tidakTahu && !new RegExp(`(?<!\\d)${kodePos}(?!\\d)`).test(semuaChat);
-    return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text, perluKonfirmasi };
+    const tidakTahu = /\b(?:ngga|nggak|gak|ga|gk|g|tidak|tdk|nda|belum)\s*(?:(?:tau|tahu|ingat|hafal|hapal)\b|pernah[^\n]{0,15}kode ?pos)/i.test(text);
+    const perluKonfirmasi = text.trim() !== '' && !tidakTahu && !SUDAH_TANYA_KELURAHAN.test(semuaChat) && !new RegExp(`(?<!\\d)${kodePos}(?!\\d)`).test(semuaChat);
+    return { kodePos, customerText: text.trim() ? `${text}\n${kodePos}` : text, perluKonfirmasi, sumber: 'kelurahan' };
   } catch {
     return null;
   }
 }
 
 /** Kalimat galat untuk model. */
-export function ungroundedMessage(problems: string[]): string {
+export function ungroundedMessage(problems: string[], tanyaKelurahan = false): string {
   // Kalimat contoh mengikuti data yang kurang. Model cenderung meniru contoh, jadi contoh inilah
   // yang menggantikan kebiasaan menulis "bukti sudah kami terima" padahal closing belum tercatat.
   const perluKodePos = problems.some((p) => /kode pos/i.test(p));
   const perluNama = problems.some((p) => /nama/i.test(p));
   const contoh = [
-    perluKodePos ? '"Ka, untuk kode posnya berapa ya?"' : '',
+    perluKodePos ? (tanyaKelurahan ? '"Ka, alamatnya masuk kelurahan atau desa apa ya?"' : '"Ka, untuk kode posnya berapa ya?"') : '',
     perluNama ? '"Ka, nama penerima paketnya siapa ya?"' : '',
   ].filter(Boolean).join(' dan ');
   return (
@@ -201,7 +221,8 @@ export function ungroundedMessage(problems: string[]): string {
     'atau kalimat sejenis. Jangan menebak atau mengisi dari ingatan. ' +
     `Balas customer hanya dengan pertanyaan untuk data yang kurang itu${contoh ? `, mis. ${contoh}` : ''}. ` +
     '(Kalau customer sudah menulisnya di "Konteks sebelumnya", pakai persis tulisannya.) ' +
-    'Kalau customer menjawab tidak tahu kode posnya, panggil catat_closing lagi dengan kode_pos "tidak tahu" dan kelurahan diisi (server mencarikan kode posnya). Kalau masih ditolak soal kode pos, atau customer tidak mau memberi, JANGAN mengisi tebakan dan JANGAN diam: panggil teruskan_admin berisi data pesanan + alamat lengkap + inbox_id bukti, lalu balas customer bahwa admin akan melengkapi kode posnya. ' +
+    (perluKodePos && tanyaKelurahan ? 'JANGAN menanyakan kode pos: tanya kelurahannya saja, server yang mencarikan kode posnya. ' : '') +
+    'Kalau customer menjawab kelurahannya atau tidak tahu kode posnya, panggil catat_closing lagi dengan kode_pos "tidak tahu" dan kelurahan diisi (server mencarikan kode posnya). Kalau masih ditolak soal kode pos, atau customer tidak mau memberi, JANGAN mengisi tebakan dan JANGAN diam: panggil teruskan_admin berisi data pesanan + alamat lengkap + inbox_id bukti, lalu balas customer bahwa admin akan melengkapi kode posnya. ' +
     'Setelah customer menjawab, panggil catat_closing lagi, dan baru setelah berhasil balas bahwa bukti sudah diterima.'
   );
 }
